@@ -191,7 +191,7 @@ const player = {
   speedNorm: 0,
 };
 
-const cam = { yaw: player.yaw + Math.PI, pitch: 0.2, dist: 12.5, targetDist: 12.5, shake: 0 };
+const cam = { yaw: player.yaw + Math.PI, pitch: 0, dist: 12.5, targetDist: 12.5, shake: 0 };
 
 function deriveStats(organs) {
   const has = (id) => organs.includes(id);
@@ -1271,15 +1271,13 @@ function readInput(out) {
     (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
     (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) +
     touch.x;
-  // Space / C remain optional precision vertical keys.
   const vi = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0);
   let ix = clamp(ri, -1, 1);
   let iz = clamp(fi, -1, 1);
-  const m = Math.hypot(ix, iz);
-  if (m > 1) { ix /= m; iz /= m; }
-
-  // Forward movement follows the camera's aim, so looking up and moving
-  // climbs, while looking down and moving dives. Strafing stays horizontal.
+  const m2 = Math.hypot(ix, iz);
+  if (m2 > 1) { ix /= m2; iz /= m2; }
+  // Move along the camera's view direction: looking up and moving forward
+  // swims upward, looking down and moving forward dives.
   const cp = Math.cos(cam.pitch);
   const sp = Math.sin(cam.pitch);
   const cfx = -Math.sin(cam.yaw) * cp;
@@ -1287,7 +1285,12 @@ function readInput(out) {
   const cfz = -Math.cos(cam.yaw) * cp;
   const crx = Math.cos(cam.yaw);
   const crz = -Math.sin(cam.yaw);
-  out.set(cfx * iz + crx * ix, cfy * iz + clamp(vi, -1, 1), cfz * iz + crz * ix);
+  let mx = cfx * iz + crx * ix;
+  let my = cfy * iz;
+  let mz = cfz * iz + crz * ix;
+  const m = Math.hypot(mx, my, mz);
+  if (m > 1) { mx /= m; my /= m; mz /= m; }
+  out.set(mx, clamp(my + vi, -1, 1), mz);
   return out;
 }
 
@@ -1307,7 +1310,7 @@ function updatePlayerMovement(dt) {
   } else {
     const k = 1 - Math.exp(-4.8 * dt);
     player.vel.x += (move.x * speed - player.vel.x) * k;
-    player.vel.y += (vertical * speed * 0.78 - player.vel.y) * (1 - Math.exp(-5.4 * dt));
+    player.vel.y += (vertical * speed - player.vel.y) * (1 - Math.exp(-5.4 * dt));
     player.vel.z += (move.z * speed - player.vel.z) * k;
     player.pos.addScaledVector(player.vel, dt);
     if (horizontal > 0.05) {
@@ -2579,7 +2582,7 @@ function resetGame() {
   player.model.group.visible = true;
 
   cam.yaw = player.yaw + Math.PI;
-  cam.pitch = 0.2;
+  cam.pitch = 0;
   cam.dist = 12.5;
   cam.targetDist = 12.5;
   cam.shake = 0;
@@ -2792,7 +2795,7 @@ function bindEvents() {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
     if (drag.moved) {
       cam.yaw -= dx * 0.0055;
-      cam.pitch = clamp(cam.pitch + dy * 0.0045, -0.55, 1.12);
+      cam.pitch = clamp(cam.pitch + dy * 0.0045, -0.85, 1.12);
     }
   });
   const endDrag = (e) => {

@@ -593,20 +593,18 @@ kbd {
 
 #zone-banner {
   position: absolute;
-  top: auto;
-  bottom: max(14%, 94px);
+  top: 21%;
   left: 50%;
   transform: translateX(-50%);
   z-index: 13;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
   text-align: center;
   pointer-events: none;
-  padding: 7px 38px 8px;
-  border-radius: 12px;
-  background: linear-gradient(90deg, transparent, rgba(3, 18, 26, 0.56) 24%, rgba(3, 18, 26, 0.56) 76%, transparent);
+  padding: 10px 46px;
+  background: linear-gradient(90deg, transparent, rgba(3, 18, 26, 0.72) 25%, rgba(3, 18, 26, 0.72) 75%, transparent);
   white-space: nowrap;
 }
 
@@ -624,7 +622,7 @@ kbd {
 #zone-banner-title {
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: clamp(20px, 2.4vw, 32px);
+  font-size: clamp(24px, 3.1vw, 40px);
   letter-spacing: 0.01em;
   color: #f6fffd;
   text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
@@ -2403,13 +2401,13 @@ kbd {
   #hud-bottom-left {
     left: 10px;
     right: 10px;
-    bottom: 202px;
+    bottom: 144px;
     width: auto;
-    padding: 8px 11px 8px;
+    padding: 7px 10px 7px;
     border-radius: 13px;
   }
   .vital-head {
-    margin-bottom: 5px;
+    margin-bottom: 4px;
   }
   .phase-label {
     font-size: 9.5px;
@@ -2418,13 +2416,13 @@ kbd {
     font-size: 8.5px;
   }
   .hp-bar {
-    height: 18px;
+    height: 16px;
   }
   .hp-text {
     font-size: 11px;
   }
   .vital-stats {
-    margin-top: 7px;
+    margin-top: 5px;
     font-size: 8.5px;
   }
   .vital-stats span:nth-child(4) {
@@ -2481,7 +2479,7 @@ kbd {
     right: 16px;
     bottom: 20px;
     width: 168px;
-    height: 158px;
+    height: 104px;
     pointer-events: none;
   }
   .touch-btn {
@@ -2528,13 +2526,13 @@ kbd {
     box-shadow: 0 10px 26px rgba(255, 150, 70, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.5);
   }
   .t-dash {
-    width: 56px;
-    height: 56px;
-    right: 24px;
-    bottom: 96px;
+    width: 58px;
+    height: 58px;
+    right: 94px;
+    bottom: 8px;
   }
   #toasts {
-    top: 66px;
+    top: 140px;
     right: 10px;
     width: min(300px, calc(100vw - 20px));
   }
@@ -2566,12 +2564,8 @@ kbd {
     height: 11px;
   }
   #zone-banner {
-    top: auto;
-    bottom: 310px;
-    padding: 6px 16px 7px;
-  }
-  #zone-banner-title {
-    font-size: 21px;
+    top: 25%;
+    padding: 8px 18px;
   }
   .zone-banner-kicker {
     font-size: 8px;

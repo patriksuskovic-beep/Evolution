@@ -18,29 +18,37 @@ npm run preview  # serve the production build on http://localhost:3002
 
 | Input | Action |
 | --- | --- |
-| `W` `A` `S` `D` / arrows | Swim |
-| `Space` / `C` | Rise / dive |
-| Mouse drag | Orbit camera |
+| `W` `A` `S` `D` / arrows | Swim relative to where you look — look up to climb, look down to dive |
+| `Space` / `C` | Optional quick vertical nudge while learning to aim |
+| Mouse drag | Aim / orbit camera (pitch and yaw) |
 | Scroll | Zoom |
 | Left click / `F` | Bite |
 | `Shift` | Dash (brief invulnerability) |
 | `E` | Open / close the Evolution Lab |
+| `V` | Open / close the Ecosystem Field Guide |
 | `P` / `Esc` | Pause / resume |
 
-Touch controls (virtual joystick, rise/dive, dash and bite buttons) appear automatically on
-small screens.
+Touch controls (virtual joystick plus dash and bite buttons) appear automatically on small
+screens; drag the scene to aim up or down and the joystick follows your look direction.
 
 ## What's inside
 
-- **4 biomes** — Sunlit Shallows, Reef Drop, Twilight Rift and Abyssal Throne, each with its own
-  procedural voxel terrain, lighting, fog and fauna.
-- **14 voxel species** including prey, defensive creatures, hunters and the Dreadmaw Leviathan boss.
+- **8 biomes** — Sunlit Shallows, Kelp Canopy, Coral Labyrinth, Open Blue, Reef Drop, Twilight
+  Rift, Abyssal Throne and Ember Vent Fields, each with its own procedural voxel terrain,
+  lighting, fog and fauna.
+- **26 voxel species** including prey schools, defensive creatures, hunters and the Dreadmaw
+  Leviathan boss.
+- **Living ecosystem** — producer pools (plankton, kelp, algae, marine snow, vent bacteria),
+  predator–prey food webs, live populations, biome health and timed ecological events such as
+  Plankton Blooms, Bait Balls, Feeding Frenzies, Vent Eruptions and Great Migrations.
+- **Ecosystem Field Guide (`V`)** — inspect every biome's health, species stocks and diets,
+  active events and recent ecological shifts.
 - **10 DNA sequences** harvested from devoured creatures and **14 evolvable organs** across
   Predation, Locomotion, Defense and Apex branches.
 - **Modular player model** that visibly grafts every spliced organ onto the fish, growing larger
   with Titan Frame and Apex Crown.
-- **Procedural Web Audio** sound effects, optional mute toggle, HUD with mission tracker, sonar
-  radar, target reticle, boss bar and victory/defeat summaries.
+- **Procedural Web Audio** sound effects, optional mute toggle, HUD with mission tracker, biome
+  health strip, sonar radar, target reticle, boss bar and victory/defeat summaries.
 
 <!-- omgithub:readme:start -->
 ## 🚀 Build, play, and remix with OMGithub

@@ -1245,7 +1245,7 @@ let zoneBannerTimer = null;
 let damageFlashTimer = null;
 
 const keys = new Set();
-const touch = { active: false, x: 0, y: 0, rise: false, dive: false };
+const touch = { active: false, x: 0, y: 0 };
 
 function rebuildPlayerModel() {
   const old = player.model;
@@ -1271,16 +1271,23 @@ function readInput(out) {
     (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
     (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) +
     touch.x;
-  const vi = (keys.has('Space') || touch.rise ? 1 : 0) - (keys.has('KeyC') || touch.dive ? 1 : 0);
+  // Space / C remain optional precision vertical keys.
+  const vi = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0);
   let ix = clamp(ri, -1, 1);
   let iz = clamp(fi, -1, 1);
   const m = Math.hypot(ix, iz);
   if (m > 1) { ix /= m; iz /= m; }
-  const cfx = -Math.sin(cam.yaw);
-  const cfz = -Math.cos(cam.yaw);
+
+  // Forward movement follows the camera's aim, so looking up and moving
+  // climbs, while looking down and moving dives. Strafing stays horizontal.
+  const cp = Math.cos(cam.pitch);
+  const sp = Math.sin(cam.pitch);
+  const cfx = -Math.sin(cam.yaw) * cp;
+  const cfy = -sp;
+  const cfz = -Math.cos(cam.yaw) * cp;
   const crx = Math.cos(cam.yaw);
   const crz = -Math.sin(cam.yaw);
-  out.set(cfx * iz + crx * ix, clamp(vi, -1, 1), cfz * iz + crz * ix);
+  out.set(cfx * iz + crx * ix, cfy * iz + clamp(vi, -1, 1), cfz * iz + crz * ix);
   return out;
 }
 
@@ -2647,8 +2654,6 @@ function resetTouch() {
   touch.active = false;
   touch.x = 0;
   touch.y = 0;
-  touch.rise = false;
-  touch.dive = false;
   joy.id = null;
   const knob = $('joystick-knob');
   if (knob) knob.style.transform = 'translate(-50%, -50%)';
@@ -2787,7 +2792,7 @@ function bindEvents() {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
     if (drag.moved) {
       cam.yaw -= dx * 0.0055;
-      cam.pitch = clamp(cam.pitch + dy * 0.0045, -0.2, 1.12);
+      cam.pitch = clamp(cam.pitch + dy * 0.0045, -0.55, 1.12);
     }
   });
   const endDrag = (e) => {
@@ -2854,17 +2859,13 @@ function bindEvents() {
     const action = btn.dataset.touch;
     const release = () => {
       btn.classList.remove('pressed');
-      if (action === 'rise') touch.rise = false;
-      if (action === 'dive') touch.dive = false;
     };
     btn.addEventListener('pointerdown', (e) => {
       if (game.state !== 'playing') return;
       e.preventDefault();
       btn.classList.add('pressed');
       try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-      if (action === 'rise') touch.rise = true;
-      else if (action === 'dive') touch.dive = true;
-      else if (action === 'dash') triggerDash();
+      if (action === 'dash') triggerDash();
       else if (action === 'bite') handleBite();
     });
     btn.addEventListener('pointerup', release);
@@ -2880,8 +2881,6 @@ function initStaticUI() {
   const actionIcons = [
     ['action-icon-bite', 'jaw', 18],
     ['action-icon-dash', 'dash', 18],
-    ['action-icon-rise', 'rise', 18],
-    ['action-icon-dive', 'dive', 18],
   ];
   for (const [id, name, size] of actionIcons) {
     const node = $(id);

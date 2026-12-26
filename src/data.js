@@ -8,6 +8,14 @@ export const PIT_RADIUS = 27;
 export const BOSS_POS = { x: 0, y: -103.5, z: 0 };
 export const SHELF_FLOOR = -27;
 
+const TAU = Math.PI * 2;
+/** Angle of the player's starting point on the outer shelf ring. */
+export const SPAWN_ANGLE = Math.atan2(START_POS.z, START_POS.x);
+/** Half-width of each shallow shelf sector (3 sectors × 120° = 360°). */
+export const SECTOR_HALF = Math.PI / 3;
+/** Centre angle of a shallow shelf sector. */
+export const SECTOR_OFFSET = { shallows: 0, kelp: TAU / 3, coral: -TAU / 3 };
+
 export const ZONES = [
   {
     id: 'shallows',
@@ -16,13 +24,65 @@ export const ZONES = [
     range: '0–32m',
     min: 0,
     max: 32,
+    shelf: true,
     color: '#7df5e2',
     top: '#42b9cb',
     horizon: '#15758f',
     bottom: '#0a465e',
     fogNear: 30,
     fogFar: 128,
+    icon: 'sun',
     hint: 'A bright nursery reef. Everything here is either food or looking for food.',
+  },
+  {
+    id: 'kelp',
+    name: 'Kelp Canopy',
+    short: 'KELP CANOPY',
+    range: '0–32m',
+    min: 0,
+    max: 32,
+    shelf: true,
+    color: '#a6e86a',
+    top: '#58bf83',
+    horizon: '#1d7a68',
+    bottom: '#083c3a',
+    fogNear: 24,
+    fogFar: 110,
+    icon: 'kelp',
+    hint: 'A swaying forest of giant kelp. Grazers browse the fronds while ambushers wait in the green.',
+  },
+  {
+    id: 'coral',
+    name: 'Coral Labyrinth',
+    short: 'CORAL LABYRINTH',
+    range: '0–32m',
+    min: 0,
+    max: 32,
+    shelf: true,
+    color: '#ff8fb8',
+    top: '#57d6d0',
+    horizon: '#2a6fa5',
+    bottom: '#14305f',
+    fogNear: 28,
+    fogFar: 118,
+    icon: 'coral',
+    hint: 'A maze of coral spires and arches. Every crevice hides a bright fish — or a set of teeth.',
+  },
+  {
+    id: 'open',
+    name: 'Open Blue',
+    short: 'OPEN BLUE',
+    range: '0–32m',
+    min: 0,
+    max: 32,
+    color: '#6fc9ff',
+    top: '#35add8',
+    horizon: '#0f6fa6',
+    bottom: '#07335e',
+    fogNear: 34,
+    fogFar: 148,
+    icon: 'current',
+    hint: 'The open water column above the trench. Bait balls shimmer here — and so do the shadows that hunt them.',
   },
   {
     id: 'reef',
@@ -37,6 +97,7 @@ export const ZONES = [
     bottom: '#062a4b',
     fogNear: 22,
     fogFar: 104,
+    icon: 'wave',
     hint: 'The reef falls away into the rift. Fast hunters patrol the blue.',
   },
   {
@@ -52,30 +113,80 @@ export const ZONES = [
     bottom: '#030c24',
     fogNear: 12,
     fogFar: 82,
+    icon: 'moon',
     hint: 'Sunlight is fading. Lures glow, shadows bite.',
   },
   {
     id: 'abyss',
     name: 'Abyssal Throne',
     short: 'ABYSSAL THRONE',
-    range: '90m+',
+    range: '90–108m',
     min: 90,
-    max: 200,
+    max: 108,
     color: '#ff9d5c',
     top: '#0b1735',
     horizon: '#050d23',
     bottom: '#01040e',
     fogNear: 9,
     fogFar: 68,
+    icon: 'crown',
     hint: 'The Dreadmaw Leviathan rules here. Only a titan should knock.',
+  },
+  {
+    id: 'ember',
+    name: 'Ember Vent Fields',
+    short: 'EMBER VENTS',
+    range: '108m+',
+    min: 108,
+    max: 220,
+    color: '#ff6b4a',
+    top: '#3a1518',
+    horizon: '#6b2014',
+    bottom: '#210705',
+    fogNear: 12,
+    fogFar: 78,
+    icon: 'flame',
+    hint: 'Superheated vents feed chemosynthetic life in the dark. Ember creatures thrive where sunlight never reaches.',
   },
 ];
 
+export const ZONE_MAP = Object.fromEntries(ZONES.map((z) => [z.id, z]));
+
+export function wrapAngle(a) {
+  let d = (a + Math.PI) % TAU;
+  if (d < 0) d += TAU;
+  return d - Math.PI;
+}
+
+/** Which shallow shelf sector a horizontal position belongs to. */
+export function getSectorAt(x, z) {
+  const d = wrapAngle(Math.atan2(z, x) - SPAWN_ANGLE);
+  if (d > SECTOR_HALF) return 'kelp';
+  if (d < -SECTOR_HALF) return 'coral';
+  return 'shallows';
+}
+
+/**
+ * Full positional biome lookup: horizontal shelf sectors + open water column
+ * above the pit + depth bands below 32m.
+ */
+export function getZoneAt(x, y, z) {
+  const depth = Math.max(0, -y);
+  if (depth >= 108) return ZONE_MAP.ember;
+  if (depth >= 90) return ZONE_MAP.abyss;
+  if (depth >= 60) return ZONE_MAP.twilight;
+  if (depth >= 32) return ZONE_MAP.reef;
+  if (Math.hypot(x, z) <= 34.5) return ZONE_MAP.open;
+  return ZONE_MAP[getSectorAt(x, z)];
+}
+
+/** Depth-only lookup kept for ambient/environment anchors. */
 export function getZone(depth) {
-  for (let i = ZONES.length - 1; i >= 0; i--) {
-    if (depth >= ZONES[i].min) return ZONES[i];
-  }
-  return ZONES[0];
+  if (depth >= 108) return ZONE_MAP.ember;
+  if (depth >= 90) return ZONE_MAP.abyss;
+  if (depth >= 60) return ZONE_MAP.twilight;
+  if (depth >= 32) return ZONE_MAP.reef;
+  return ZONE_MAP.shallows;
 }
 
 export const DNA = {
@@ -393,8 +504,8 @@ export const SPECIES = {
     damage: 4,
     speed: 1.6,
     radius: 1.15,
-    count: 4,
-    respawn: [15, 23],
+    count: 6,
+    respawn: [7, 12],
     ep: 3,
     dna: 'jelly',
     detect: 0,
@@ -449,6 +560,29 @@ export const SPECIES = {
     windup: 0.26,
     mass: 1.8,
     desc: 'A silver missile with an underbite. Outswims most young predators — and yields Torpedo Frame DNA.',
+  },
+  lantern: {
+    id: 'lantern',
+    name: 'Twilight Lanternfish',
+    tier: 1,
+    role: 'prey',
+    zone: 'twilight',
+    habitat: 'pitWater',
+    hp: 9,
+    damage: 0,
+    speed: 7.6,
+    radius: 0.55,
+    count: 11,
+    respawn: [5, 9],
+    ep: 2,
+    dna: null,
+    detect: 13,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 0.4,
+    school: true,
+    desc: 'A drifting constellation of blue lights. Every hunter in the Twilight Rift follows the glow.',
   },
   eel: {
     id: 'eel',
@@ -538,6 +672,28 @@ export const SPECIES = {
     mass: 4.5,
     desc: 'A velvet-purple ambusher with reaching arms. Its DNA grows Grasping Tentacles.',
   },
+  gulper: {
+    id: 'gulper',
+    name: 'Pale Gulper',
+    tier: 2,
+    role: 'prey',
+    zone: 'abyss',
+    habitat: 'pitWater',
+    hp: 18,
+    damage: 0,
+    speed: 6.8,
+    radius: 0.95,
+    count: 8,
+    respawn: [6, 10],
+    ep: 3,
+    dna: null,
+    detect: 12,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 1.2,
+    desc: 'A ghost-white drifter with an enormous jaw, feeding on marine snow in the dark. The Dusk Orca’s favourite meal.',
+  },
   orca: {
     id: 'orca',
     name: 'Dusk Orca',
@@ -584,7 +740,353 @@ export const SPECIES = {
     boss: true,
     desc: 'The tyrant of the Abyssal Throne. Devour it to harvest the Apex Crown sequence.',
   },
+
+  // ---- Kelp Canopy ---------------------------------------------------------
+  minnow: {
+    id: 'minnow',
+    name: 'Dart Minnow',
+    tier: 0,
+    role: 'prey',
+    zone: 'kelp',
+    habitat: 'shelfWater',
+    hp: 6,
+    damage: 0,
+    speed: 8.4,
+    radius: 0.55,
+    count: 8,
+    respawn: [5, 9],
+    ep: 1,
+    dna: null,
+    detect: 14,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 0.4,
+    school: true,
+    desc: 'A quicksilver schooler that flashes between the kelp fronds. Fast, twitchy, and worth exactly one bite.',
+  },
+  grazer: {
+    id: 'grazer',
+    name: 'Kelp Grazer',
+    tier: 1,
+    role: 'prey',
+    zone: 'kelp',
+    habitat: 'shelfWater',
+    hp: 52,
+    damage: 0,
+    speed: 4.4,
+    radius: 1.55,
+    count: 3,
+    respawn: [22, 32],
+    ep: 3,
+    dna: null,
+    detect: 10,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 4.2,
+    desc: 'A gentle, moss-backed browser that keeps the kelp canopy in check. Slow, meaty, and a favourite of every large hunter.',
+  },
+  mantis: {
+    id: 'mantis',
+    name: 'Kelp Mantis',
+    tier: 2,
+    role: 'predator',
+    zone: 'kelp',
+    habitat: 'shelfWater',
+    hp: 56,
+    damage: 8,
+    speed: 12.6,
+    radius: 1.0,
+    count: 2,
+    respawn: [24, 34],
+    ep: 4,
+    dna: null,
+    detect: 24,
+    range: 2.8,
+    attackCd: 1.2,
+    windup: 0.24,
+    mass: 1.8,
+    desc: 'A jade blur with hammer claws. It ambushes minnows and parrotfish from the kelp — and will happily try you next.',
+  },
+
+  // ---- Coral Labyrinth -----------------------------------------------------
+  parrot: {
+    id: 'parrot',
+    name: 'Coral Parrot',
+    tier: 1,
+    role: 'prey',
+    zone: 'coral',
+    habitat: 'shelfWater',
+    hp: 14,
+    damage: 0,
+    speed: 7.2,
+    radius: 0.75,
+    count: 6,
+    respawn: [8, 14],
+    ep: 2,
+    dna: null,
+    detect: 12,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 0.8,
+    desc: 'A jewel-bright reef grazer with a beak built for nibbling coral. When the labyrinth empties, it is the first fish to return.',
+  },
+  moray: {
+    id: 'moray',
+    name: 'Coral Moray',
+    tier: 2,
+    role: 'predator',
+    zone: 'coral',
+    habitat: 'shelfWater',
+    hp: 68,
+    damage: 9,
+    speed: 10.5,
+    radius: 1.15,
+    count: 2,
+    respawn: [24, 34],
+    ep: 4,
+    dna: null,
+    detect: 23,
+    range: 3.0,
+    attackCd: 1.35,
+    windup: 0.32,
+    mass: 2.4,
+    desc: 'A ribbon of muscle that threads the coral maze. Devours parrotfish and crabs — and guards its territory with needle teeth.',
+  },
+
+  // ---- Open Blue -----------------------------------------------------------
+  sardine: {
+    id: 'sardine',
+    name: 'Silver Sardine',
+    tier: 0,
+    role: 'prey',
+    zone: 'open',
+    habitat: 'openWater',
+    hp: 5,
+    damage: 0,
+    speed: 8.0,
+    radius: 0.5,
+    count: 10,
+    respawn: [5, 9],
+    ep: 1,
+    dna: null,
+    detect: 13,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 0.4,
+    school: true,
+    desc: 'One sardine is a snack. A thousand sardines are a bait ball — and a bait ball feeds the whole open ocean.',
+  },
+  manta: {
+    id: 'manta',
+    name: 'Drift Manta',
+    tier: 2,
+    role: 'prey',
+    zone: 'open',
+    habitat: 'openWater',
+    hp: 88,
+    damage: 0,
+    speed: 5.4,
+    radius: 2.2,
+    count: 2,
+    respawn: [32, 46],
+    ep: 5,
+    dna: null,
+    detect: 12,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 6.5,
+    desc: 'A wide-winged filter feeder gliding through the open blue. Harmless, enormous, and a moving feast for the abyss’s largest hunters.',
+  },
+
+  // ---- Ember Vent Fields ---------------------------------------------------
+  shrimp: {
+    id: 'shrimp',
+    name: 'Vent Shrimp',
+    tier: 0,
+    role: 'prey',
+    zone: 'ember',
+    habitat: 'emberWater',
+    hp: 6,
+    damage: 0,
+    speed: 4.8,
+    radius: 0.45,
+    count: 8,
+    respawn: [5, 8],
+    ep: 2,
+    dna: null,
+    detect: 9,
+    range: 0,
+    attackCd: 0,
+    windup: 0,
+    mass: 0.3,
+    school: true,
+    desc: 'Pale vent shrimp that graze the glowing bacterial mats around superheated chimneys. The foundation of the Ember food web.',
+  },
+  embercrab: {
+    id: 'embercrab',
+    name: 'Ember Crab',
+    tier: 2,
+    role: 'defensive',
+    zone: 'ember',
+    habitat: 'emberFloor',
+    hp: 62,
+    damage: 10,
+    speed: 3.2,
+    radius: 1.2,
+    count: 2,
+    respawn: [26, 38],
+    ep: 4,
+    dna: null,
+    detect: 10,
+    range: 2.5,
+    attackCd: 1.7,
+    windup: 0.4,
+    mass: 2.6,
+    desc: 'A basalt-armoured crab with molten seams. It snaps at anything that strays near its vent.',
+  },
+  cinder: {
+    id: 'cinder',
+    name: 'Cinder Eel',
+    tier: 3,
+    role: 'predator',
+    zone: 'ember',
+    habitat: 'emberWater',
+    hp: 108,
+    damage: 13,
+    speed: 11.8,
+    radius: 1.3,
+    count: 2,
+    respawn: [28, 40],
+    ep: 6,
+    dna: null,
+    detect: 26,
+    range: 3.1,
+    attackCd: 1.4,
+    windup: 0.34,
+    mass: 3.2,
+    desc: 'A charcoal serpent veined with living embers. It patrols the vent fields hunting shrimp and crabs — and anything warmer.',
+  },
 };
+
+// ---------------------------------------------------------------------------
+// Ecosystem — resources, food web, population parameters and dynamic events
+// ---------------------------------------------------------------------------
+
+export const RESOURCES = {
+  plankton: { name: 'Plankton', short: 'Plankton', color: '#8fe9d0' },
+  kelp: { name: 'Kelp', short: 'Kelp', color: '#8fd76b' },
+  algae: { name: 'Reef Algae', short: 'Algae', color: '#ffb36b' },
+  vent: { name: 'Vent Bacteria', short: 'Vent Mats', color: '#ff8a4c' },
+  snow: { name: 'Marine Snow', short: 'Marine Snow', color: '#a8bcff' },
+};
+
+/**
+ * Food web + population parameters for every species.
+ * `diet` lists resource pools and/or prey species (weights are relative).
+ * `growth` is how quickly a stock recovers/declines toward its food-limited
+ * target (per second). `hit` is how much of the stock one player kill removes.
+ */
+export const ECOSYSTEM = {
+  krill: { diet: { plankton: 0.85, algae: 0.15 }, growth: 0.075, hit: 0.055 },
+  fry: { diet: { plankton: 0.55, algae: 0.45 }, growth: 0.08, hit: 0.075 },
+  minnow: { diet: { plankton: 1 }, growth: 0.09, hit: 0.07 },
+  sardine: { diet: { plankton: 1 }, growth: 0.1, hit: 0.065 },
+  grazer: { diet: { kelp: 0.85, algae: 0.15 }, growth: 0.045, hit: 0.16 },
+  parrot: { diet: { algae: 0.8, plankton: 0.2 }, growth: 0.065, hit: 0.085 },
+  manta: { diet: { plankton: 0.8, algae: 0.2 }, growth: 0.04, hit: 0.2 },
+  shrimp: { diet: { vent: 1 }, growth: 0.085, hit: 0.065 },
+  embercrab: { diet: { vent: 0.6, snow: 0.4 }, growth: 0.055, hit: 0.16 },
+  needle: { diet: { krill: 0.4, fry: 0.35, minnow: 0.25 }, growth: 0.055, hit: 0.16 },
+  crab: { diet: { plankton: 0.5, krill: 0.5 }, growth: 0.05, hit: 0.12 },
+  puffer: { diet: { algae: 0.6, plankton: 0.4 }, growth: 0.05, hit: 0.12 },
+  jelly: { diet: { plankton: 0.55, snow: 0.45 }, growth: 0.06, hit: 0.12 },
+  turtle: { diet: { kelp: 0.45, algae: 0.4, snow: 0.15 }, growth: 0.04, hit: 0.16 },
+  mantis: { diet: { minnow: 0.5, grazer: 0.25, fry: 0.25 }, growth: 0.05, hit: 0.16 },
+  barracuda: { diet: { jelly: 0.7, sardine: 0.2, parrot: 0.1 }, growth: 0.045, hit: 0.16 },
+  moray: { diet: { parrot: 0.6, crab: 0.25, snow: 0.15 }, growth: 0.04, hit: 0.16 },
+  lantern: { diet: { snow: 0.75, plankton: 0.25 }, growth: 0.1, hit: 0.085 },
+  eel: { diet: { lantern: 0.6, angler: 0.12, squid: 0.12, snow: 0.16 }, growth: 0.04, hit: 0.15 },
+  angler: { diet: { lantern: 0.62, eel: 0.12, squid: 0.12, snow: 0.14 }, growth: 0.035, hit: 0.17 },
+  shark: { diet: { lantern: 0.35, eel: 0.2, angler: 0.2, squid: 0.2, barracuda: 0.05 }, growth: 0.028, hit: 0.2 },
+  squid: { diet: { lantern: 0.62, eel: 0.12, angler: 0.12, snow: 0.14 }, growth: 0.035, hit: 0.17 },
+  gulper: { diet: { snow: 0.8, plankton: 0.2 }, growth: 0.085, hit: 0.13 },
+  orca: { diet: { gulper: 0.65, shark: 0.15, manta: 0.1, turtle: 0.1 }, growth: 0.018, hit: 0.25 },
+  cinder: { diet: { shrimp: 0.72, embercrab: 0.18, snow: 0.1 }, growth: 0.04, hit: 0.17 },
+  leviathan: { diet: { gulper: 0.5, orca: 0.5 }, growth: 0, hit: 0 },
+};
+
+export const ECO_EVENTS = [
+  {
+    id: 'bloom',
+    name: 'Plankton Bloom',
+    short: 'PLANKTON BLOOM',
+    icon: 'sun',
+    duration: 32,
+    resources: { plankton: 0.36 },
+    growth: 1.7,
+    desc: 'Plankton surges across the sunlit waters. Prey populations boom — and every predator follows.',
+  },
+  {
+    id: 'baitball',
+    name: 'Bait Ball',
+    short: 'BAIT BALL',
+    icon: 'school',
+    duration: 30,
+    zones: ['open'],
+    resources: { plankton: 0.18 },
+    growth: 2.1,
+    spawn: { sardine: 5, minnow: 3 },
+    desc: 'A shimmering storm of baitfish masses in the Open Blue. Hunters are closing in from every side.',
+  },
+  {
+    id: 'kelpbloom',
+    name: 'Kelp Bloom',
+    short: 'KELP BLOOM',
+    icon: 'kelp',
+    duration: 34,
+    resources: { kelp: 0.34, algae: 0.22 },
+    growth: 1.8,
+    desc: 'Warm currents feed the kelp canopy and coral gardens. Grazers and reef fish are thriving.',
+  },
+  {
+    id: 'frenzy',
+    name: 'Feeding Frenzy',
+    short: 'FEEDING FRENZY',
+    icon: 'jaw',
+    duration: 28,
+    predatorBoost: 0.16,
+    growth: 1.55,
+    desc: 'Hunters are on the move. Predator populations surge across the reef drop and the open blue.',
+  },
+  {
+    id: 'vent',
+    name: 'Vent Eruption',
+    short: 'VENT ERUPTION',
+    icon: 'flame',
+    duration: 34,
+    zones: ['ember'],
+    resources: { vent: 0.5 },
+    growth: 2.2,
+    spawn: { shrimp: 4 },
+    desc: 'Superheated plumes erupt from the Ember Vents. Chemosynthetic life swarms in the glow.',
+  },
+  {
+    id: 'migration',
+    name: 'Great Migration',
+    short: 'GREAT MIGRATION',
+    icon: 'current',
+    duration: 36,
+    resources: { plankton: 0.16, kelp: 0.12, algae: 0.12, vent: 0.16 },
+    growth: 1.65,
+    spawn: { sardine: 4, minnow: 4, shrimp: 3 },
+    desc: 'A warm current sweeps through every biome, carrying larvae and baitfish to new hunting grounds.',
+  },
+];
 
 export const PHASES = [
   { at: 0, label: 'DRIFTING FRY' },

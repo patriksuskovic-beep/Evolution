@@ -38,7 +38,7 @@
               <div class="depth-fill" id="depth-fill"></div>
               <i class="depth-marker" id="depth-marker"></i>
             </div>
-            <div class="depth-scale"><span>0m</span><span>32m</span><span>60m</span><span>90m+</span></div>
+            <div class="depth-scale"><span>0m</span><span>32m</span><span>60m</span><span>90m</span><span>108m+</span></div>
           </div>
           <div class="mission glass">
             <div class="mission-head">
@@ -47,6 +47,17 @@
             </div>
             <div class="mission-text" id="mission-text">Open the Evolution Lab and grow your first organ.</div>
           </div>
+          <button id="eco-strip" class="eco-strip glass" type="button" aria-label="Open Ecosystem Field Guide" title="Open Ecosystem Field Guide (V)">
+            <span class="eco-strip-head">
+              <span class="eyebrow">BIOME HEALTH</span>
+              <b id="eco-health-status" data-status="balanced">BALANCED · 77%</b>
+            </span>
+            <span class="eco-health-track"><i id="eco-health-fill" style="--hc:#7df5e2"></i></span>
+            <span class="eco-strip-row">
+              <span id="eco-species-count">5 SPECIES · 2 HUNTERS</span>
+              <span id="eco-event-short">Ecosystem stable</span>
+            </span>
+          </button>
         </div>
 
         <div id="hud-top-right">
@@ -63,6 +74,7 @@
             <kbd>E</kbd>
             <span id="lab-badge" class="badge hidden">!</span>
           </button>
+          <button id="eco-button" class="icon-button eco-icon-btn" type="button" aria-label="Open Ecosystem Field Guide" title="Ecosystem Field Guide (V)"><span id="eco-button-icon"></span></button>
           <button id="sound-button" class="icon-button" type="button" aria-label="Toggle sound" aria-pressed="true"></button>
           <button id="pause-button" class="icon-button" type="button" aria-label="Pause game"></button>
         </div>
@@ -173,8 +185,8 @@
           </div>
           <div class="title-pillars">
             <div class="pillar"><strong>14</strong><span>Evolvable Organs</span></div>
-            <div class="pillar"><strong>14</strong><span>Voxel Species</span></div>
-            <div class="pillar"><strong>4</strong><span>Ocean Biomes</span></div>
+            <div class="pillar"><strong>26</strong><span>Voxel Species</span></div>
+            <div class="pillar"><strong>8</strong><span>Ocean Biomes</span></div>
             <div class="pillar"><strong>1</strong><span>Apex Throne</span></div>
           </div>
           <div class="control-strip">
@@ -184,6 +196,7 @@
             <div><span class="keys"><kbd>Shift</kbd></span><small>Dash</small></div>
             <div><span class="keys"><kbd>Space</kbd><kbd>C</kbd></span><small>Rise / Dive</small></div>
             <div><span class="keys"><kbd>E</kbd></span><small>Evolution Lab</small></div>
+            <div><span class="keys"><kbd>V</kbd></span><small>Ecosystem</small></div>
           </div>
         </main>
         <aside class="specimen-card glass">
@@ -248,6 +261,49 @@
         </div>
       </div>
 
+      <!-- ============================ ECOSYSTEM GUIDE ============================ -->
+      <div id="eco-overlay" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="eco-title">
+        <div class="eco-shell glass-strong">
+          <header class="eco-header">
+            <div class="eco-title-wrap">
+              <div class="eyebrow">LIVING OCEAN // ECOSYSTEM FIELD GUIDE</div>
+              <h2 id="eco-title">ECO <span>SYSTEM</span></h2>
+            </div>
+            <div class="eco-header-right">
+              <div class="eco-event-chip" id="eco-event-chip"><span class="pulse-dot calm"></span><span>WATERS STABLE</span></div>
+              <button id="eco-close" class="btn-ghost" type="button">Return to Hunt <kbd>ESC</kbd></button>
+            </div>
+          </header>
+          <div class="eco-body">
+            <aside class="eco-overview">
+              <div class="eco-global-card">
+                <div class="eco-ring" id="eco-global-ring" style="--pct:80; --hc:#7df5e2">
+                  <div><strong id="eco-global-pct">80%</strong><span>OCEAN HEALTH</span></div>
+                </div>
+                <div class="eco-global-copy">
+                  <span class="eyebrow">LIVING BALANCE</span>
+                  <p>Every creature grazes producers, hunts its natural prey, and feeds the next link in the web. Populations rise and fall over time.</p>
+                </div>
+              </div>
+              <div class="eco-card">
+                <div class="eco-card-head"><span class="eyebrow">PRODUCER POOLS</span><b>LIVE</b></div>
+                <div id="eco-resources" class="eco-resources"></div>
+              </div>
+              <div class="eco-card eco-event-card" id="eco-event-card"></div>
+              <div class="eco-card eco-history-card">
+                <div class="eco-card-head"><span class="eyebrow">RECENT ECOLOGICAL SHIFTS</span></div>
+                <div id="eco-history"></div>
+              </div>
+            </aside>
+            <section class="eco-main">
+              <div class="eco-zone-tabs" id="eco-zone-tabs"></div>
+              <div class="eco-zone-detail" id="eco-zone-detail"></div>
+              <div class="eco-species-list" id="eco-species-list"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+
       <!-- ============================ PAUSE ============================ -->
       <div id="pause-overlay" class="overlay modal hidden" role="dialog" aria-modal="true">
         <div class="pause-shell glass-strong">
@@ -263,6 +319,7 @@
             <div><kbd>Drag</kbd><span>Orbit camera</span><kbd>Scroll</kbd><span>Zoom</span></div>
             <div><kbd>Click</kbd><kbd>F</kbd><span>Bite</span><kbd>Shift</kbd><span>Dash</span></div>
             <div><kbd>Space</kbd><kbd>C</kbd><span>Rise / Dive</span><kbd>E</kbd><span>Evolution Lab</span></div>
+            <div><kbd>V</kbd><span>Open the Ecosystem Field Guide to read biome health, food webs and live populations</span></div>
           </div>
           <p class="pause-tip">Predators with parts you want show a <b>NEW DNA</b> tag under your reticle. Green dots on the sonar are prey; red are hunters.</p>
         </div>

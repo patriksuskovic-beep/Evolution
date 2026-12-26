@@ -2,6 +2,20 @@ import { buildKrill, buildFry, buildNeedle, buildCrab, buildPuffer } from './fau
 import { buildJelly, buildTurtle, buildBarracuda, buildEel, buildAngler } from './faunaMid.js';
 import { buildShark, buildSquid } from './faunaDeep.js';
 import { buildOrca, buildLeviathan } from './faunaApex.js';
+import {
+  buildMinnow,
+  buildGrazer,
+  buildMantis,
+  buildParrot,
+  buildMoray,
+  buildManta,
+  buildSardine,
+  buildShrimp,
+  buildEmberCrab,
+  buildCinder,
+  buildLantern,
+  buildGulper,
+} from './faunaBiomes.js';
 
 export const FAUNA_BUILDERS = {
   krill: buildKrill,
@@ -18,6 +32,18 @@ export const FAUNA_BUILDERS = {
   squid: buildSquid,
   orca: buildOrca,
   leviathan: buildLeviathan,
+  minnow: buildMinnow,
+  grazer: buildGrazer,
+  mantis: buildMantis,
+  parrot: buildParrot,
+  moray: buildMoray,
+  sardine: buildSardine,
+  manta: buildManta,
+  shrimp: buildShrimp,
+  embercrab: buildEmberCrab,
+  cinder: buildCinder,
+  lantern: buildLantern,
+  gulper: buildGulper,
 };
 
 export function buildFaunaModel(type) {

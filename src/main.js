@@ -13,15 +13,29 @@ import { buildFaunaModel } from './faunaModels.js';
 import { AudioEngine } from './audio.js';
 import { clamp, damp, dampAngle } from './models.js';
 import {
+  Ecosystem,
+  PREDATOR_PREY,
+  PREY_PREDATORS,
+  ECO_RESOURCE_KEYS,
+} from './ecosystem.js';
+import {
   START_POS,
   WORLD_RADIUS,
   BOSS_POS,
-  getZone,
+  SPAWN_ANGLE,
+  SECTOR_OFFSET,
+  SECTOR_HALF,
+  ZONE_MAP,
+  ZONES,
+  getZoneAt,
+  wrapAngle,
   DNA,
   BRANCHES,
   SKILLS,
   SKILL_MAP,
   SPECIES,
+  ECOSYSTEM,
+  RESOURCES,
   playerPhase,
 } from './data.js';
 
@@ -42,12 +56,25 @@ const fmtTime = (sec) => {
 
 const ZONE_Y = {
   shallows: [-25, -4],
+  kelp: [-25, -4],
+  coral: [-25, -4],
+  open: [-29.5, -4],
   reef: [-58, -34],
   twilight: [-88, -62],
   abyss: [-114, -95],
+  ember: [-118.5, -108.2],
 };
 
-const ZONE_ICONS = { shallows: 'sun', reef: 'wave', twilight: 'moon', abyss: 'crown' };
+const ZONE_ICONS = {
+  shallows: 'sun',
+  kelp: 'kelp',
+  coral: 'coral',
+  open: 'current',
+  reef: 'wave',
+  twilight: 'moon',
+  abyss: 'crown',
+  ember: 'flame',
+};
 
 const SPECIES_COLORS = {
   krill: '#9ffcff',
@@ -64,6 +91,18 @@ const SPECIES_COLORS = {
   squid: '#e08cff',
   orca: '#dfe9ff',
   leviathan: '#ff9d5c',
+  minnow: '#c6f2ff',
+  grazer: '#8fd76b',
+  mantis: '#4fbf7f',
+  parrot: '#ff9d6b',
+  moray: '#4fd18a',
+  sardine: '#e3f6ff',
+  manta: '#7fb2ee',
+  shrimp: '#ffb7a2',
+  embercrab: '#ff7a3c',
+  cinder: '#ff8a4c',
+  lantern: '#8fd7ff',
+  gulper: '#d7d2f2',
 };
 
 // ---------------------------------------------------------------------------
@@ -94,6 +133,11 @@ const ICON_PATHS = {
   dash: '<path d="M4 12h12"/><path d="M11 6l6 6-6 6"/><path d="M20 5v14"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
   wave: '<path d="M2 9c3-3 5-3 8 0s5 3 8 0 3-2 4-1"/><path d="M2 15c3-3 5-3 8 0s5 3 8 0 3-2 4-1"/>',
+  kelp: '<path d="M12 21c-2-4 1-7 1-11 0-3-2-5-2-7"/><path d="M12 21c2-4 4-6 4-10 0-2-1-4-1-6"/><path d="M12 21c-3-3-6-4-7-7"/><path d="M8 19c-2-1-3-3-3-5"/>',
+  coral: '<path d="M12 21v-8"/><path d="M12 13c0-3 2-5 2-8"/><path d="M12 15c0-3-2-4-3-7"/><path d="M14 9c2 0 3-1 4-3"/><path d="M9 10c-2 0-3-1-4-3"/><path d="M5 21h14"/>',
+  current: '<path d="M3 8c3-3 5 3 8 0s5 3 8 0"/><path d="M3 13c3-3 5 3 8 0s5 3 8 0"/><path d="M6 18h11M14 15l3 3-3 3"/>',
+  flame: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4 0-6 1-9z"/>',
+  school: '<path d="M2 8c2-2 5-2 7 0s5 2 7 0"/><path d="M16 8l4-2v4z"/><path d="M2 15c2-2 5-2 7 0s5 2 7 0"/><path d="M16 15l4-2v4z"/>',
   moon: '<path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/>',
   skull: '<path d="M12 3a8 8 0 0 0-8 8c0 3 1.5 5 4 6v3h8v-3c2.5-1 4-3 4-6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11" r="1.5"/><circle cx="15" cy="11" r="1.5"/><path d="M10 20v-2M14 20v-2"/>',
   warning: '<path d="M12 3 2 20h20z"/><path d="M12 9v5M12 17h.01"/>',
@@ -223,6 +267,7 @@ const canvas = $('game-canvas');
 const hud = $('hud');
 const titleScreen = $('title-screen');
 const labOverlay = $('lab-overlay');
+const ecoOverlay = $('eco-overlay');
 const pauseOverlay = $('pause-overlay');
 const endOverlay = $('end-overlay');
 const damageFlash = $('damage-flash');
@@ -282,6 +327,22 @@ const el = {
   dnaCodex: $('dna-codex'),
   endShell: $('end-shell'),
   titleSoundNote: $('title-sound-note'),
+  ecoStrip: $('eco-strip'),
+  ecoHealthFill: $('eco-health-fill'),
+  ecoHealthStatus: $('eco-health-status'),
+  ecoSpeciesCount: $('eco-species-count'),
+  ecoEventShort: $('eco-event-short'),
+  ecoButton: $('eco-button'),
+  ecoButtonIcon: $('eco-button-icon'),
+  ecoEventChip: $('eco-event-chip'),
+  ecoGlobalPct: $('eco-global-pct'),
+  ecoGlobalRing: $('eco-global-ring'),
+  ecoResources: $('eco-resources'),
+  ecoEventCard: $('eco-event-card'),
+  ecoHistory: $('eco-history'),
+  ecoZoneTabs: $('eco-zone-tabs'),
+  ecoZoneDetail: $('eco-zone-detail'),
+  ecoSpeciesList: $('eco-species-list'),
 };
 
 function setText(node, text) {
@@ -370,6 +431,9 @@ function updateLabPreview(dt) {
 
 const world = new World(canvas);
 const audio = new AudioEngine();
+const eco = new Ecosystem();
+eco.onEvent = handleEcoEvent;
+let ecoSelectedZone = 'shallows';
 
 const entities = [];
 const respawns = {};
@@ -390,13 +454,20 @@ const RING_GEO = new THREE.RingGeometry(0.82, 1, 36);
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
+function sectorSpawnPos(zoneId, rMin = 36.5, rMax = 58.5, spread = 0.85) {
+  const base = SPAWN_ANGLE + (SECTOR_OFFSET[zoneId] || 0);
+  const a = base + (Math.random() * 2 - 1) * SECTOR_HALF * spread;
+  const r = rMin + Math.random() * (rMax - rMin);
+  return { x: Math.cos(a) * r, z: Math.sin(a) * r };
+}
+
 function pickSpawn(type, index, fixedPos) {
   const def = SPECIES[type];
   if (fixedPos) return fixedPos.clone();
   if (def.habitat === 'boss') return new THREE.Vector3(BOSS_POS.x, BOSS_POS.y, BOSS_POS.z);
 
   // Prey gets a few friendly starters right near the player's spawn point.
-  if (def.habitat === 'shelfWater' && def.role === 'prey' && index >= 0 && index < 4) {
+  if (def.zone === 'shallows' && def.habitat === 'shelfWater' && def.role === 'prey' && index >= 0 && index < 4) {
     for (let tries = 0; tries < 30; tries++) {
       const a = Math.random() * TAU;
       const d = 6 + Math.random() * 11;
@@ -411,24 +482,52 @@ function pickSpawn(type, index, fixedPos) {
 
   if (def.habitat === 'shelfFloor') {
     for (let tries = 0; tries < 40; tries++) {
-      const a = Math.random() * TAU;
-      const r = 37 + Math.random() * 21;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (Math.hypot(x - START_POS.x, z - START_POS.z) < 18) continue;
+      const { x, z } = sectorSpawnPos(def.zone, 37, 58.5, 0.82);
+      if (def.zone === 'shallows' && Math.hypot(x - START_POS.x, z - START_POS.z) < 12) continue;
       return new THREE.Vector3(x, floorAt(x, z) + def.radius * 0.5 + 0.65, z);
     }
   }
 
   if (def.habitat === 'shelfWater') {
     for (let tries = 0; tries < 40; tries++) {
+      const { x, z } = sectorSpawnPos(def.zone, 36.5, 58.5, 0.85);
+      if (def.zone === 'shallows' && def.role !== 'prey' && Math.hypot(x - START_POS.x, z - START_POS.z) < 22) continue;
+      const yr = ZONE_Y[def.zone] || [-23, -4];
+      const y = yr[0] + Math.random() * (yr[1] - yr[0]);
+      return new THREE.Vector3(x, Math.max(y, floorAt(x, z) + def.radius + 1.2), z);
+    }
+  }
+
+  if (def.habitat === 'openWater') {
+    for (let tries = 0; tries < 30; tries++) {
       const a = Math.random() * TAU;
-      const r = 37 + Math.random() * 21;
+      const r = 3.5 + Math.random() * 19;
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      if (def.role !== 'prey' && Math.hypot(x - START_POS.x, z - START_POS.z) < 22) continue;
-      const y = rand(-23, -4);
-      return new THREE.Vector3(x, Math.max(y, floorAt(x, z) + def.radius + 1.2), z);
+      const y = rand(-29, -4.5);
+      return new THREE.Vector3(x, y, z);
+    }
+  }
+
+  if (def.habitat === 'emberWater') {
+    for (let tries = 0; tries < 30; tries++) {
+      const a = Math.random() * TAU;
+      const r = 3 + Math.random() * 20;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const floor = floorAt(x, z);
+      const y = Math.max(rand(-119, -108.6), floor + def.radius * 0.6 + 1.0);
+      return new THREE.Vector3(x, Math.min(y, -108.3), z);
+    }
+  }
+
+  if (def.habitat === 'emberFloor') {
+    for (let tries = 0; tries < 30; tries++) {
+      const a = Math.random() * TAU;
+      const r = 3.5 + Math.random() * 19;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      return new THREE.Vector3(x, floorAt(x, z) + def.radius * 0.5 + 0.65, z);
     }
   }
 
@@ -445,18 +544,34 @@ function pickSpawn(type, index, fixedPos) {
 function pickWander(e) {
   const def = e.def;
   const a = Math.random() * TAU;
-  const rad = 4 + Math.random() * 8;
-  let tx = e.home.x + Math.cos(a) * rad;
-  let tz = e.home.z + Math.sin(a) * rad;
-  let r = Math.hypot(tx, tz);
+  let tx;
+  let tz;
   if (def.habitat === 'pitWater' || def.habitat === 'boss') {
+    const rad = 4 + Math.random() * 8;
+    tx = e.home.x + Math.cos(a) * rad;
+    tz = e.home.z + Math.sin(a) * rad;
+    const r = Math.hypot(tx, tz);
     if (r > 23) { tx *= 23 / r; tz *= 23 / r; }
+  } else if (def.habitat === 'openWater' || def.habitat === 'emberWater' || def.habitat === 'emberFloor') {
+    const rad = 3.5 + Math.random() * 19;
+    tx = Math.cos(a) * rad;
+    tz = Math.sin(a) * rad;
   } else {
-    if (r < 36) { tx *= 36 / Math.max(0.01, r); tz *= 36 / Math.max(0.01, r); }
-    if (r > 59) { tx *= 59 / r; tz *= 59 / r; }
+    const base = SPAWN_ANGLE + (SECTOR_OFFSET[def.zone] || 0);
+    const ang = base + (Math.random() * 2 - 1) * SECTOR_HALF * 0.78;
+    const rad = 37 + Math.random() * 19;
+    tx = Math.cos(ang) * rad;
+    tz = Math.sin(ang) * rad;
   }
   const yr = ZONE_Y[def.zone] || [-24, -5];
-  const ty = clamp(e.home.y + (Math.random() * 2 - 1) * 2.5, yr[0], yr[1]);
+  let ty;
+  if (def.habitat === 'shelfFloor' || def.habitat === 'emberFloor') {
+    ty = floorAt(tx, tz) + def.radius * 0.5 + 0.65;
+  } else {
+    const floor = floorAt(tx, tz);
+    const minY = Math.max(yr[0], floor + def.radius * 0.6 + 0.9);
+    ty = clamp(e.home.y + (Math.random() * 2 - 1) * 2.5, Math.min(minY, yr[1]), yr[1]);
+  }
   e.wanderTarget.set(tx, ty, tz);
   e.wanderT = 3 + Math.random() * 4;
 }
@@ -482,6 +597,7 @@ function spawnEntity(type, index = -1, fixedPos = null) {
     alive: true,
     windup: 0,
     attackCd: 0,
+    huntCd: def.role === 'predator' ? rand(2, 7) : 0,
     stunT: 0,
     slowT: 0,
     bleedT: 0,
@@ -512,7 +628,8 @@ function spawnEntity(type, index = -1, fixedPos = null) {
 
 function spawnAll() {
   for (const def of Object.values(SPECIES)) {
-    for (let i = 0; i < def.count; i++) {
+    const count = def.boss ? 1 : eco.targetCount(def.id);
+    for (let i = 0; i < count; i++) {
       if (def.id === 'leviathan') {
         spawnEntity(def.id, 0, new THREE.Vector3(BOSS_POS.x, BOSS_POS.y, BOSS_POS.z));
       } else {
@@ -524,38 +641,70 @@ function spawnAll() {
 
 function clampEntity(e) {
   const def = e.def;
-  const r = Math.hypot(e.pos.x, e.pos.z);
   if (def.habitat === 'boss') {
     clampBoss(e);
     return;
   }
+  const r = Math.hypot(e.pos.x, e.pos.z);
+
   if (def.habitat === 'shelfWater' || def.habitat === 'shelfFloor') {
-    if (r < 35.5) {
-      const s = 35.5 / Math.max(0.001, r);
-      e.pos.x *= s; e.pos.z *= s;
-    } else if (r > WORLD_RADIUS - 4) {
-      const s = (WORLD_RADIUS - 4) / r;
-      e.pos.x *= s; e.pos.z *= s;
-    }
+    // Keep shelf creatures inside their own 120° biome sector.
+    const base = SPAWN_ANGLE + (SECTOR_OFFSET[def.zone] || 0);
+    let ang = Math.atan2(e.pos.z, e.pos.x);
+    let d = wrapAngle(ang - base);
+    const lim = SECTOR_HALF - 0.035;
+    if (d > lim) ang = base + lim;
+    else if (d < -lim) ang = base - lim;
+    const rr = clamp(r, 35.5, WORLD_RADIUS - 4);
+    e.pos.x = Math.cos(ang) * rr;
+    e.pos.z = Math.sin(ang) * rr;
     const yr = ZONE_Y[def.zone] || [-25, -3];
-    e.pos.y = clamp(e.pos.y, yr[0], yr[1]);
     const floor = floorAt(e.pos.x, e.pos.z);
     if (def.habitat === 'shelfFloor') {
       e.pos.y = floor + def.radius * 0.5 + 0.65;
       e.vel.y = 0;
     } else {
-      e.pos.y = Math.max(e.pos.y, floor + def.radius * 0.6 + 1.0);
+      const minY = Math.min(floor + def.radius * 0.6 + 1.0, yr[1]);
+      e.pos.y = clamp(e.pos.y, minY, yr[1]);
     }
-  } else {
-    // pitWater — stay inside the open shaft
-    const rr = Math.hypot(e.pos.x, e.pos.z);
-    if (rr > 24) {
-      const s = 24 / rr;
+    return;
+  }
+
+  if (def.habitat === 'openWater') {
+    // Open Blue water column above the trench.
+    if (r > 23.5) {
+      const s = 23.5 / Math.max(0.001, r);
       e.pos.x *= s; e.pos.z *= s;
     }
-    const yr = ZONE_Y[def.zone] || [-90, -34];
-    e.pos.y = clamp(e.pos.y, yr[0], yr[1]);
+    e.pos.y = clamp(e.pos.y, -29.5, -4);
+    return;
   }
+
+  if (def.habitat === 'emberWater' || def.habitat === 'emberFloor') {
+    // Ember Vent Fields at the bottom of the trench.
+    if (r > 23.5) {
+      const s = 23.5 / Math.max(0.001, r);
+      e.pos.x *= s; e.pos.z *= s;
+    }
+    const yr = ZONE_Y.ember;
+    const floor = floorAt(e.pos.x, e.pos.z);
+    if (def.habitat === 'emberFloor') {
+      e.pos.y = floor + def.radius * 0.5 + 0.65;
+      e.vel.y = 0;
+    } else {
+      const minY = Math.min(Math.max(yr[0], floor + def.radius * 0.6 + 1.0), yr[1]);
+      e.pos.y = clamp(e.pos.y, minY, yr[1]);
+    }
+    return;
+  }
+
+  // pitWater — stay inside the open shaft
+  if (r > 24) {
+    const s = 24 / Math.max(0.001, r);
+    e.pos.x *= s; e.pos.z *= s;
+  }
+  const yr = ZONE_Y[def.zone] || [-90, -34];
+  e.pos.y = clamp(e.pos.y, yr[0], yr[1]);
 }
 
 function clampBoss(e) {
@@ -605,6 +754,66 @@ function fleeFromPlayer(e, speed, dt, dirP) {
   steerVec(e, fx, fy, fz, speed, dt);
 }
 
+function fleeFromThreat(e, threat, speed, dt) {
+  let fx = e.pos.x - threat.pos.x;
+  let fy = (e.pos.y - threat.pos.y) * 0.5;
+  let fz = e.pos.z - threat.pos.z;
+  const len = Math.hypot(fx, fy, fz) || 1;
+  const wob = Math.sin(worldTime * 1.9 + e.bobSeed) * 0.35;
+  fx = fx / len + wob;
+  fy = fy / len + Math.sin(worldTime * 2.3 + e.bobSeed) * 0.2;
+  fz = fz / len + Math.cos(worldTime * 1.4 + e.bobSeed) * 0.35;
+  const l2 = Math.hypot(fx, fy, fz) || 1;
+  steerVec(e, fx / l2, fy / l2, fz / l2, speed, dt);
+}
+
+function findThreat(e) {
+  const hunters = PREY_PREDATORS[e.type];
+  if (!hunters || !hunters.length) return null;
+  let best = null;
+  let bestD = e.def.detect * 1.05;
+  for (const o of entities) {
+    if (!o.alive || o === e) continue;
+    if (!hunters.includes(o.type)) continue;
+    if (o.def.zone !== e.def.zone) continue;
+    const d = o.pos.distanceTo(e.pos);
+    if (d < bestD) { bestD = d; best = o; }
+  }
+  return best;
+}
+
+function findPreyTarget(e, range) {
+  const list = PREDATOR_PREY[e.type];
+  if (!list || !list.length) return null;
+  let best = null;
+  let bestD = range;
+  for (const o of entities) {
+    if (!o.alive || o === e || o.def.boss) continue;
+    if (!list.includes(o.type)) continue;
+    if (o.def.zone !== e.def.zone) continue;
+    // Only genuinely vulnerable creatures are hunted in the water. Predators
+    // and armoured defenders still pressure stocks in the ecosystem model,
+    // but they do not silently wipe each other out between frames.
+    if (o.def.role !== 'prey' && o.def.role !== 'drift') continue;
+    const d = o.pos.distanceTo(e.pos);
+    if (d < bestD) { bestD = d; best = o; }
+  }
+  return best;
+}
+
+function devourPrey(pred, prey) {
+  if (!prey.alive) return;
+  prey.alive = false;
+  prey.hp = 0;
+  world.scene.remove(prey.group);
+  spawnBurst(prey.pos, SPECIES_COLORS[prey.type] || '#9ffcff', 7, 3.6);
+  if (prey.def.respawn) {
+    const [lo, hi] = prey.def.respawn;
+    (respawns[prey.type] || (respawns[prey.type] = [])).push(rand(lo * 0.6, hi * 0.8));
+  }
+  eco.onPredation(pred.type, prey.type);
+}
+
 function hunterTick(e, dt, dist, dirP, apexOwner) {
   const def = e.def;
   const spd = def.speed * (e.slowT > 0 ? 0.6 : 1);
@@ -629,24 +838,52 @@ function hunterTick(e, dt, dist, dirP, apexOwner) {
   }
 
   const chasing = dist < def.detect && player.alive;
-  if (!chasing) {
-    wander(e, dt, 0.3);
+  if (chasing) {
+    const stopDist = def.range * 0.82 + player.radius * 0.5;
+    if (dist > stopDist) {
+      steerVec(e, dirP.x, dirP.y * 0.6, dirP.z, spd, dt, false);
+    } else {
+      steerVec(e, 0, 0, 0, 0, dt, false);
+    }
+    e.yaw = dampAngle(e.yaw, Math.atan2(dirP.x, dirP.z), 7.5, dt);
+
+    if (dist <= def.range + player.radius && e.attackCd <= 0) {
+      e.windup = def.windup || 0.32;
+      e.attackCd = def.attackCd || 1.5;
+      if (e.model.playAttack) e.model.playAttack();
+    }
     return;
   }
 
-  const stopDist = def.range * 0.82 + player.radius * 0.5;
-  if (dist > stopDist) {
-    steerVec(e, dirP.x, dirP.y * 0.6, dirP.z, spd, dt, false);
-  } else {
-    steerVec(e, 0, 0, 0, 0, dt, false);
+  // Living food web: predators stalk and devour their natural prey, then
+  // digest for a while before hunting again so stocks stay in balance.
+  const prey = e.huntCd <= 0 ? findPreyTarget(e, def.detect * 1.08) : null;
+  if (prey) {
+    const px = prey.pos.x - e.pos.x;
+    const py = prey.pos.y - e.pos.y;
+    const pz = prey.pos.z - e.pos.z;
+    const pd = Math.hypot(px, py, pz) || 0.001;
+    const nx = px / pd;
+    const ny = py / pd;
+    const nz = pz / pd;
+    const huntReach = def.range * 0.62 + prey.def.radius + 0.55;
+    if (pd > huntReach) {
+      steerVec(e, nx, ny * 0.6, nz, spd * 1.18, dt, false);
+    } else {
+      steerVec(e, 0, 0, 0, 0, dt, false);
+      if (e.attackCd <= 0) {
+        e.attackCd = def.attackCd || 1.5;
+        e.huntCd = def.huntCd || rand(8, 13);
+        if (e.model.playAttack) e.model.playAttack();
+        devourPrey(e, prey);
+        spawnFloat(e.pos, 'caught prey', 'info');
+      }
+    }
+    e.yaw = dampAngle(e.yaw, Math.atan2(nx, nz), 7.5, dt);
+    return;
   }
-  e.yaw = dampAngle(e.yaw, Math.atan2(dirP.x, dirP.z), 7.5, dt);
 
-  if (dist <= def.range + player.radius && e.attackCd <= 0) {
-    e.windup = def.windup || 0.32;
-    e.attackCd = def.attackCd || 1.5;
-    if (e.model.playAttack) e.model.playAttack();
-  }
+  wander(e, dt, 0.3);
 }
 
 function updateBoss(e, dt, dist, dirP) {
@@ -757,6 +994,7 @@ function updateEntities(dt) {
     if (!e.alive) continue;
     const def = e.def;
     if (e.attackCd > 0) e.attackCd -= dt;
+    if (e.huntCd > 0) e.huntCd -= dt;
     if (e.slowT > 0) e.slowT -= dt;
 
     // Bleed damage over time
@@ -791,10 +1029,13 @@ function updateEntities(dt) {
     }
 
     if (def.role === 'prey') {
+      const preySpeed = def.speed * (e.slowT > 0 ? 0.6 : 1);
       if (dist < def.detect && player.alive) {
-        fleeFromPlayer(e, def.speed * (e.slowT > 0 ? 0.6 : 1) * 1.7, dt, _dirP);
+        fleeFromPlayer(e, preySpeed * 1.7, dt, _dirP);
       } else {
-        wander(e, dt, 0.34);
+        const threat = findThreat(e);
+        if (threat) fleeFromThreat(e, threat, preySpeed * 1.45, dt);
+        else wander(e, dt, 0.34);
       }
     } else if (def.role === 'drift') {
       wander(e, dt, 0.45, false);
@@ -814,6 +1055,8 @@ function updateEntities(dt) {
   }
 }
 
+let popSyncT = 0;
+
 function updateRespawns(dt) {
   for (const type of Object.keys(respawns)) {
     const list = respawns[type];
@@ -824,7 +1067,24 @@ function updateRespawns(dt) {
       if (list[i] <= 0) {
         list.splice(i, 1);
         const alive = entities.reduce((n, e) => n + (e.alive && e.type === type ? 1 : 0), 0);
-        if (alive < def.count) spawnEntity(type, -1);
+        if (alive < eco.targetCount(type)) spawnEntity(type, -1);
+      }
+    }
+  }
+
+  // Keep every habitat stocked to match the living ecosystem's food-limited
+  // population targets. Predation and events shift these counts over time.
+  popSyncT -= dt;
+  if (popSyncT <= 0) {
+    popSyncT = 2.5;
+    for (const def of Object.values(SPECIES)) {
+      if (def.boss) continue;
+      const target = eco.targetCount(def.id);
+      const alive = entities.reduce((n, e) => n + (e.alive && e.type === def.id ? 1 : 0), 0);
+      const pending = respawns[def.id] ? respawns[def.id].length : 0;
+      if (alive + pending < target) {
+        const [lo, hi] = def.respawn || [8, 14];
+        (respawns[def.id] || (respawns[def.id] = [])).push(rand(lo * 0.5, hi * 0.75));
       }
     }
   }
@@ -929,6 +1189,7 @@ function killEntity(e) {
   game.ep += epGain;
   game.totalEpEarned += epGain;
   game.kills++;
+  eco.onPlayerKill(def.id);
   spawnFloat(e.pos, `+${epGain} EP`, 'ep');
   audio.play('eat');
   spawnBurst(e.pos, SPECIES_COLORS[e.type] || '#ffd166', def.boss ? 42 : 16, def.boss ? 11 : 7);
@@ -1431,6 +1692,216 @@ function refreshProgressUI() {
   if (game.state === 'lab') renderLab();
 }
 
+// ---------------------------------------------------------------------------
+// Ecosystem simulation UI
+// ---------------------------------------------------------------------------
+
+function handleEcoEvent(def) {
+  if (!def) return;
+  if (game.state !== 'playing') return;
+  audio.play('zone');
+  toast('event', def.icon || 'wave', def.name.toUpperCase(), def.desc, 5200);
+  // Event spawn pulses add visible creatures to the affected habitats.
+  for (const [type, bonus] of Object.entries(def.spawn || {})) {
+    const sdef = SPECIES[type];
+    if (!sdef || sdef.boss) continue;
+    const aliveNow = entities.reduce((n, e) => n + (e.alive && e.type === type ? 1 : 0), 0);
+    const cap = sdef.count + bonus + 4;
+    const toSpawn = Math.min(bonus, Math.max(0, cap - aliveNow));
+    for (let i = 0; i < toSpawn; i++) spawnEntity(type, -1);
+  }
+}
+
+function aliveOfType(type) {
+  return entities.reduce((n, e) => n + (e.alive && e.type === type ? 1 : 0), 0);
+}
+
+function speciesRoleLabel(role) {
+  if (role === 'boss') return 'ABYSSAL BOSS';
+  if (role === 'prey') return 'PREY';
+  if (role === 'predator') return 'PREDATOR';
+  if (role === 'defensive') return 'DEFENSIVE';
+  if (role === 'drift') return 'DRIFTER';
+  return String(role || 'CREATURE').toUpperCase();
+}
+
+function speciesDietText(id) {
+  const cfg = ECOSYSTEM[id];
+  if (!cfg) return '—';
+  const parts = Object.keys(cfg.diet).map((k) => RESOURCES[k]?.short || SPECIES[k]?.name || k);
+  return parts.length > 4 ? `${parts.slice(0, 4).join(' · ')} · …` : parts.join(' · ');
+}
+
+function updateEcoHUD() {
+  const zoneId = currentZoneId || 'shallows';
+  const sum = eco.summaryFor(zoneId);
+  const zone = ZONE_MAP[zoneId] || ZONES[0];
+  if (el.ecoHealthFill) {
+    const w = `${sum.health.toFixed(0)}%`;
+    if (el.ecoHealthFill.style.width !== w) el.ecoHealthFill.style.width = w;
+    el.ecoHealthFill.style.setProperty('--hc', zone.color);
+  }
+  if (el.ecoHealthStatus) {
+    setText(el.ecoHealthStatus, `${sum.status.label} · ${sum.health}%`);
+    el.ecoHealthStatus.dataset.status = sum.status.key;
+  }
+  setText(el.ecoSpeciesCount, `${sum.species} SPECIES · ${sum.predators} HUNTERS`);
+  const evText = eco.event
+    ? `${eco.event.def.short} · ${Math.ceil(eco.event.t)}s`
+    : 'Ecosystem stable';
+  setText(el.ecoEventShort, evText);
+  if (el.ecoStrip) el.ecoStrip.classList.toggle('has-event', !!eco.event);
+}
+
+function renderEcoPanel() {
+  if (!ecoOverlay) return;
+  const ev = eco.event;
+  if (el.ecoEventChip) {
+    el.ecoEventChip.className = `eco-event-chip${ev ? ' active' : ''}`;
+    el.ecoEventChip.innerHTML = ev
+      ? `<span class="pulse-dot"></span><span>${ev.def.name.toUpperCase()} · ${Math.ceil(ev.t)}s</span>`
+      : '<span class="pulse-dot calm"></span><span>WATERS STABLE</span>';
+  }
+  if (el.ecoGlobalPct) setText(el.ecoGlobalPct, `${eco.globalHealth}%`);
+  if (el.ecoGlobalRing) {
+    const hc = eco.globalHealth >= 88 ? '#7df5e2' : eco.globalHealth >= 68 ? '#ffd166' : '#ff8564';
+    el.ecoGlobalRing.style.setProperty('--pct', String(eco.globalHealth));
+    el.ecoGlobalRing.style.setProperty('--hc', hc);
+  }
+
+  if (el.ecoResources) {
+    el.ecoResources.innerHTML = ECO_RESOURCE_KEYS.map((key) => {
+      const def = RESOURCES[key];
+      const val = eco.resources[key] ?? 1;
+      const pct = clamp(val / 1.6, 0, 1) * 100;
+      return `<div class="eco-resource" style="--rc:${def.color}">
+        <div class="eco-resource-head"><span>${def.name}</span><b>${Math.round(val * 100)}%</b></div>
+        <div class="eco-resource-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
+      </div>`;
+    }).join('');
+  }
+
+  if (el.ecoEventCard) {
+    if (ev) {
+      const pct = clamp(ev.t / ev.total, 0, 1) * 100;
+      el.ecoEventCard.innerHTML = `<div class="eco-card-head"><span class="eyebrow">ACTIVE ECOLOGICAL EVENT</span><b>${Math.ceil(ev.t)}s</b></div>
+        <div class="eco-event-title"><span class="eco-event-icon">${icon(ev.def.icon || 'wave', 16)}</span><strong>${ev.def.name}</strong></div>
+        <p>${ev.def.desc}</p>
+        <div class="eco-event-bar"><i style="width:${pct.toFixed(0)}%"></i></div>`;
+    } else {
+      const next = Math.max(0, Math.ceil(eco.eventT));
+      el.ecoEventCard.innerHTML = `<div class="eco-card-head"><span class="eyebrow">ACTIVE ECOLOGICAL EVENT</span><b>CALM</b></div>
+        <div class="eco-event-title"><span class="eco-event-icon">${icon('wave', 16)}</span><strong>Stable Currents</strong></div>
+        <p>Producer stocks and predator-prey balances are drifting naturally. The next ecological shift arrives in roughly ${next}s.</p>
+        <div class="eco-event-bar"><i style="width:100%"></i></div>`;
+    }
+  }
+
+  if (el.ecoHistory) {
+    const hist = [...eco.history].reverse().slice(0, 4);
+    el.ecoHistory.innerHTML = hist.length
+      ? hist.map((h) => `<div class="eco-history-row"><span>${h.name}</span><b>${fmtTime(h.endedAt)}</b></div>`).join('')
+      : '<div class="eco-history-empty">No ecological shifts recorded yet.</div>';
+  }
+
+  if (!ZONE_MAP[ecoSelectedZone]) ecoSelectedZone = currentZoneId || 'shallows';
+
+  if (el.ecoZoneTabs) {
+    el.ecoZoneTabs.innerHTML = ZONES.map((zone) => {
+      const sum = eco.summaryFor(zone.id);
+      const selected = zone.id === ecoSelectedZone;
+      return `<button class="eco-zone-tab${selected ? ' selected' : ''} status-${sum.status.key}" data-eco-zone="${zone.id}" style="--zc:${zone.color}" type="button" aria-pressed="${selected}">
+        <span class="eco-tab-icon">${icon(zone.icon || 'wave', 15)}</span>
+        <span class="eco-tab-copy"><b>${zone.short}</b><small>${zone.range} · ${sum.health}%</small></span>
+        <i class="eco-tab-dot"></i>
+      </button>`;
+    }).join('');
+  }
+
+  const zone = ZONE_MAP[ecoSelectedZone] || ZONES[0];
+  const sum = eco.summaryFor(zone.id);
+  const species = eco.speciesInZone(zone.id);
+
+  if (el.ecoZoneDetail) {
+    el.ecoZoneDetail.innerHTML = `<div class="eco-zone-head">
+        <div class="eco-zone-title">
+          <span class="eco-zone-sigil" style="--zc:${zone.color}">${icon(zone.icon || 'wave', 20)}</span>
+          <div><span class="eyebrow">${zone.range} · ${sum.species} SPECIES</span><h3>${zone.name}</h3></div>
+        </div>
+        <div class="eco-zone-status status-${sum.status.key}"><strong>${sum.health}%</strong><span>${sum.status.label}</span></div>
+      </div>
+      <p class="eco-zone-hint">${zone.hint}</p>
+      <div class="eco-health-track large"><i style="width:${sum.health}%; --hc:${zone.color}"></i></div>
+      <div class="eco-zone-meta">
+        <span>PREY / DRIFTERS <b>${sum.prey}</b></span>
+        <span>HUNTERS / BOSSES <b>${sum.predators}</b></span>
+        <span>SPECIES RECORDED <b>${sum.species}</b></span>
+      </div>`;
+  }
+
+  if (el.ecoSpeciesList) {
+    el.ecoSpeciesList.innerHTML = species.length
+      ? species.map((s) => {
+        const cfg = ECOSYSTEM[s.id];
+        const alive = aliveOfType(s.id);
+        const target = eco.targetCount(s.id);
+        let stock;
+        let st;
+        let pct;
+        let trend = '•';
+        if (s.boss) {
+          const slain = game.bossKilled || eco.bossAlive === false;
+          stock = slain ? 0 : 1;
+          st = { key: slain ? 'scarce' : 'balanced', label: slain ? 'SLAIN' : 'APEX' };
+          pct = slain ? 0 : 100;
+        } else {
+          stock = eco.stocks[s.id] ?? 1;
+          st = eco.statusOf(s.id);
+          pct = clamp(stock / 1.45, 0, 1) * 100;
+          trend = eco.trend[s.id] > 0 ? '▲' : eco.trend[s.id] < 0 ? '▼' : '•';
+        }
+        return `<div class="eco-species-row role-${s.role}" style="--sc:${SPECIES_COLORS[s.id] || '#7df5e2'}">
+          <div class="eco-species-id">
+            <i class="eco-species-dot"></i>
+            <div><b>${s.name}</b><small>${speciesRoleLabel(s.role)} · TIER ${s.tier}${cfg ? ` · HIT ${Math.round((cfg.hit || 0) * 100)}%` : ''}</small></div>
+          </div>
+          <div class="eco-species-pop">
+            <div class="eco-pop-head"><span class="eco-status status-${st.key}">${st.label}</span><small>${alive}/${target} alive · ${trend}</small></div>
+            <div class="eco-pop-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
+          </div>
+          <div class="eco-species-diet"><small>FEEDS ON</small><span>${speciesDietText(s.id)}</span></div>
+        </div>`;
+      }).join('')
+      : '<div class="eco-empty">No species recorded in this biome.</div>';
+  }
+}
+
+function openEco() {
+  if (game.state !== 'playing' || !player.alive) return;
+  game.state = 'eco';
+  keys.clear();
+  resetTouch();
+  audio.play('ui');
+  ecoSelectedZone = getZoneAt(player.pos.x, player.pos.y, player.pos.z).id;
+  ecoOverlay.classList.remove('hidden');
+  renderEcoPanel();
+}
+
+function closeEco() {
+  if (game.state !== 'eco') return;
+  ecoOverlay.classList.add('hidden');
+  game.state = 'playing';
+  audio.play('ui');
+  lastFrame = performance.now();
+}
+
+function depthToPct(depth) {
+  if (depth <= 32) return (depth / 32) * 25;
+  if (depth <= 60) return 25 + ((depth - 32) / 28) * 25;
+  if (depth <= 90) return 50 + ((depth - 60) / 30) * 25;
+  return 75 + clamp((depth - 90) / 18, 0, 1) * 25;
+}
+
 function updateHUD() {
   const stats = player.stats;
   const hpPct = clamp(player.hp / stats.maxHp, 0, 1);
@@ -1449,17 +1920,18 @@ function updateHUD() {
 
   const depth = Math.max(0, -player.pos.y);
   setText(el.depthValue, String(Math.floor(depth)));
-  const markerPct = depth <= 32 ? (depth / 32) * 33 : depth <= 60 ? 33 + ((depth - 32) / 28) * 33 : 66 + Math.min(1, (depth - 60) / 30) * 34;
+  const markerPct = depthToPct(depth);
   const left = `${clamp(markerPct, 1.5, 98.5).toFixed(1)}%`;
   if (el.depthMarker.style.left !== left) el.depthMarker.style.left = left;
 
-  const zone = getZone(depth);
+  const zone = getZoneAt(player.pos.x, player.pos.y, player.pos.z);
   if (zone.id !== currentZoneId) {
     currentZoneId = zone.id;
     setText(el.zoneName, zone.name);
-    el.zoneSigil.innerHTML = icon(ZONE_ICONS[zone.id] || 'wave', 20);
+    el.zoneSigil.innerHTML = icon(ZONE_ICONS[zone.id] || zone.icon || 'wave', 20);
     el.zoneSigil.style.setProperty('--zone-color', zone.color);
   }
+  updateEcoHUD();
 
   const mission = getMission();
   setText(el.missionCount, mission.count);
@@ -2079,6 +2551,9 @@ function resetGame() {
   game.deepest = 0;
   game.bossKilled = false;
   game.selectedSkill = 'jaws';
+  eco.reset();
+  eco.onEvent = handleEcoEvent;
+  popSyncT = 0;
 
   player.pos.set(START_POS.x, START_POS.y, START_POS.z);
   player.vel.set(0, 0, 0);
@@ -2105,6 +2580,7 @@ function resetGame() {
   spawnAll();
 
   labOverlay.classList.add('hidden');
+  ecoOverlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   endOverlay.classList.add('hidden');
   bossBar.classList.add('hidden');
@@ -2114,11 +2590,13 @@ function resetGame() {
   labPreviewKey = '';
 
   currentZoneId = null;
-  lastAnnouncedZone = getZone(-player.pos.y).id;
+  const startZone = getZoneAt(player.pos.x, player.pos.y, player.pos.z);
+  lastAnnouncedZone = startZone.id;
+  ecoSelectedZone = startZone.id;
   updateHUD();
   updateLabBadge();
   updateSoundUI();
-  showZoneBanner(getZone(-player.pos.y), 'ENTERING');
+  showZoneBanner(startZone, 'ENTERING');
 }
 
 function startGame() {
@@ -2148,18 +2626,19 @@ function updatePlaying(dt) {
   }
 
   updatePlayerMovement(dt);
+  const depth = Math.max(0, -player.pos.y);
+  game.deepest = Math.max(game.deepest, depth);
+  const zone = getZoneAt(player.pos.x, player.pos.y, player.pos.z);
+  eco.update(dt, zone.id);
   updateEntities(dt);
   updateRespawns(dt);
 
-  const depth = Math.max(0, -player.pos.y);
-  game.deepest = Math.max(game.deepest, depth);
-  const zone = getZone(depth);
   if (zone.id !== lastAnnouncedZone) {
     lastAnnouncedZone = zone.id;
     showZoneBanner(zone);
     audio.play('zone');
     if (zone.id !== 'shallows') {
-      toast('gold', ZONE_ICONS[zone.id] || 'wave', zone.name.toUpperCase(), zone.hint, 4400);
+      toast('gold', ZONE_ICONS[zone.id] || zone.icon || 'wave', zone.name.toUpperCase(), zone.hint, 4400);
     }
   }
 }
@@ -2187,8 +2666,14 @@ function onKeyDown(e) {
   const code = e.code;
   if (code === 'Escape') {
     if (game.state === 'lab') { e.preventDefault(); closeLab(); }
+    else if (game.state === 'eco') { e.preventDefault(); closeEco(); }
     else if (game.state === 'paused') { e.preventDefault(); resumeGame(); }
     else if (game.state === 'playing') { e.preventDefault(); pauseGame(); }
+    return;
+  }
+  if (code === 'KeyV' && !e.repeat) {
+    if (game.state === 'playing') { e.preventDefault(); openEco(); }
+    else if (game.state === 'eco') { e.preventDefault(); closeEco(); }
     return;
   }
   if (code === 'KeyP' && !e.repeat) {
@@ -2226,6 +2711,24 @@ function bindEvents() {
     if (game.state === 'playing') openLab();
     else if (game.state === 'lab') closeLab();
   });
+  if (el.ecoButton) el.ecoButton.addEventListener('click', () => {
+    if (game.state === 'playing') openEco();
+    else if (game.state === 'eco') closeEco();
+  });
+  if (el.ecoStrip) el.ecoStrip.addEventListener('click', () => {
+    if (game.state === 'playing') openEco();
+  });
+  if (ecoOverlay) {
+    ecoOverlay.addEventListener('click', (ev) => {
+      if (ev.target.closest && ev.target.closest('#eco-close')) { closeEco(); return; }
+      const tab = ev.target.closest ? ev.target.closest('.eco-zone-tab') : null;
+      if (tab && tab.dataset.ecoZone) {
+        ecoSelectedZone = tab.dataset.ecoZone;
+        audio.play('ui');
+        renderEcoPanel();
+      }
+    });
+  }
   el.soundButton.addEventListener('click', toggleSound);
   el.pauseButton.addEventListener('click', () => {
     if (game.state === 'playing') pauseGame();
@@ -2372,6 +2875,7 @@ function bindEvents() {
 
 function initStaticUI() {
   if (el.labButtonIcon) el.labButtonIcon.innerHTML = icon('dna', 18);
+  if (el.ecoButtonIcon) el.ecoButtonIcon.innerHTML = icon('school', 20);
   if (el.pauseButton) el.pauseButton.innerHTML = icon('pause', 20);
   const actionIcons = [
     ['action-icon-bite', 'jaw', 18],
@@ -2409,8 +2913,9 @@ function frame(now) {
   updateEffects(step);
 
   const envDepth = game.state === 'title' ? 12 : Math.max(0, -player.pos.y);
+  const envZone = game.state === 'title' ? ZONE_MAP.shallows : getZoneAt(player.pos.x, player.pos.y, player.pos.z);
   world.updateAmbient(worldTime, step, world.camera, envDepth);
-  world.updateEnvironment(envDepth, worldTime, world.camera);
+  world.updateEnvironment(envDepth, worldTime, world.camera, envZone);
   world.render();
 
   if (game.state === 'playing') {
@@ -2452,16 +2957,21 @@ boot();
 if (import.meta.env.DEV) {
   // Development-only inspection handle used for automated smoke tests.
   window.__tideborn = {
-    game, player, cam, keys, world, entities, respawns,
+    game, player, cam, keys, world, entities, respawns, eco,
     spliceSkill, damageEntity, damagePlayer, hitEntity, killEntity, healPlayer,
-    openLab, closeLab, pauseGame, resumeGame, startGame, resetGame, showEnd,
-    getState: () => ({
-      state: game.state, ep: game.ep, organs: [...game.organs], dna: [...game.dna],
-      kills: game.kills, hp: player.hp, maxHp: player.stats.maxHp,
-      pos: player.pos.toArray(), zone: getZone(Math.max(0, -player.pos.y)).id,
-      deepest: game.deepest, bossKilled: game.bossKilled,
-      entityCount: entities.length,
-    }),
+    openLab, closeLab, openEco, closeEco, renderEcoPanel, spawnEntity, devourPrey,
+    pauseGame, resumeGame, startGame, resetGame, showEnd,
+    getState: () => {
+      const zone = getZoneAt(player.pos.x, player.pos.y, player.pos.z);
+      return {
+        state: game.state, ep: game.ep, organs: [...game.organs], dna: [...game.dna],
+        kills: game.kills, hp: player.hp, maxHp: player.stats.maxHp,
+        pos: player.pos.toArray(), zone: zone.id,
+        ecoHealth: eco.biomeHealth(zone.id), ecoEvent: eco.event?.def.id || null,
+        deepest: game.deepest, bossKilled: game.bossKilled,
+        entityCount: entities.length,
+      };
+    },
     teleport(x, y, z) { player.pos.set(x, y, z); player.vel.set(0, 0, 0); },
   };
 }

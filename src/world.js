@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { VoxelSet, MAT, voxMesh } from './models.js';
-import { ZONES, WORLD_RADIUS, BOSS_POS } from './data.js';
+import {
+  ZONES,
+  ZONE_MAP,
+  WORLD_RADIUS,
+  BOSS_POS,
+  START_POS,
+  SPAWN_ANGLE,
+  SECTOR_OFFSET,
+  SECTOR_HALF,
+  getSectorAt,
+} from './data.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -53,8 +63,26 @@ function buildTerrain() {
       let top;
       let sub;
       if (h > -40) {
-        // sunlit shelf: sand, seagrass patches and limestone
-        if (n > 0.95) {
+        // Three sunlit shelf sectors: sandy shallows, mossy kelp beds and
+        // coral-rubble labyrinth floor.
+        const sector = getSectorAt(cx, cz);
+        if (sector === 'kelp') {
+          if (n > 1.2) {
+            top = n > 1.75 ? '#6f8f7c' : '#4c7c5e';
+            sub = '#405a4c';
+          } else {
+            top = n > 0 ? '#628a5a' : n > -0.8 ? '#527a57' : '#7a9a63';
+            sub = '#3f5a48';
+          }
+        } else if (sector === 'coral') {
+          if (n > 1.15) {
+            top = n > 1.7 ? '#a58aa8' : '#d693a0';
+            sub = '#7d5f7a';
+          } else {
+            top = n > 0 ? '#d9aba0' : n > -0.8 ? '#c88f9c' : '#e6c9ae';
+            sub = '#9c737d';
+          }
+        } else if (n > 0.95) {
           top = n > 1.55 ? '#7f8f95' : '#5f9c72';
           sub = '#6d6f78';
         } else {
@@ -71,9 +99,11 @@ function buildTerrain() {
         const c = a.clone().multiplyScalar(0.72);
         sub = `#${c.getHexString()}`;
       } else {
-        // abyssal basalt
-        top = n > 0.4 ? '#2b3a66' : n > -0.6 ? '#1c2748' : '#131b35';
-        sub = '#0d1329';
+        // Ember Vent Fields: scorched basalt cracked with glowing lava seams.
+        top = n > 0.9 ? '#5a2c25' : n > 0 ? '#3b2025' : n > -0.9 ? '#2c171d' : '#4a1e18';
+        if (n < -1.55) top = '#d94a26';
+        else if (n < -1.28) top = '#8c2f1c';
+        sub = '#150c11';
       }
       // top block + three supporting blocks
       set.box(cx, h - 0.9, cz, 2.95, 1.8, 2.95, top);
@@ -220,28 +250,28 @@ function buildArch() {
 function buildKelp(rng) {
   const root = new THREE.Group();
   const segments = [];
-  const count = 8 + Math.floor(rng() * 4);
+  const count = 5 + Math.floor(rng() * 3);
   const greens = ['#2c9a6b', '#3eb377', '#56c271', '#8fd76b'];
   let parent = root;
   for (let i = 0; i < count; i++) {
     const seg = new THREE.Group();
-    seg.position.y = i === 0 ? 0.05 : 1.2;
+    seg.position.y = i === 0 ? 0.05 : 1.55;
     parent.add(seg);
     parent = seg;
     segments.push(seg);
     const v = new VoxelSet();
-    v.box(0, 0.6, 0, 0.44, 1.35, 0.44, greens[i % greens.length]);
+    v.box(0, 0.78, 0, 0.44, 1.75, 0.44, greens[i % greens.length]);
     const dir = i % 2 === 0 ? 1 : -1;
-    v.box(dir * 0.65, 0.65, 0.0, 1.05, 0.24, 0.72, '#7bc96f');
-    v.box(dir * 1.05, 0.95 + rng() * 0.2, 0.1, 0.5, 0.55, 0.55, '#a4de6a');
-    if (i > 1) v.box(-dir * 0.55, 0.25, 0.1, 0.8, 0.2, 0.6, '#58b96f');
+    v.box(dir * 0.65, 0.8, 0.0, 1.05, 0.28, 0.72, '#7bc96f');
+    v.box(dir * 1.05, 1.15 + rng() * 0.25, 0.1, 0.5, 0.62, 0.55, '#a4de6a');
+    if (i > 1) v.box(-dir * 0.55, 0.3, 0.1, 0.8, 0.22, 0.6, '#58b96f');
     seg.add(voxMesh(v, 1, MAT.regular));
   }
   const top = new VoxelSet();
   top.box(0, 0.85, 0, 0.5, 1.1, 0.5, '#9fe375');
   top.box(0.35, 1.25, 0, 0.45, 0.5, 0.45, '#c7ef8b');
   parent.add(voxMesh(top, 1, MAT.regular));
-  return { group: root, segments, phase: rng() * TAU, amp: 0.045 + rng() * 0.03 };
+  return { group: root, segments, phase: rng() * TAU, amp: 0.038 + rng() * 0.025 };
 }
 
 function buildGlowSpire(rng, palette) {
@@ -298,6 +328,57 @@ function buildRibs() {
   group.add(voxMesh(g, 0.86, MAT.glow));
   return group;
 }
+function buildVent(rng) {
+  const group = new THREE.Group();
+  const v = new VoxelSet();
+  const g = new VoxelSet();
+  const basalt = ['#2a161b', '#3b2025', '#1d1015', '#4a262a'];
+  // Sooty base mound
+  v.box(0, 0.35, 0, 5.0, 1.0, 5.0, '#261419');
+  v.box(0.4, 0.95, -0.3, 3.8, 0.8, 3.8, '#321b21');
+  const stacks = 3 + Math.floor(rng() * 2);
+  for (let s = 0; s < stacks; s++) {
+    const a = (s / stacks) * TAU + rng() * 0.8;
+    const rr = s === 0 ? 0 : 0.8 + rng() * 1.1;
+    let x = Math.cos(a) * rr;
+    let z = Math.sin(a) * rr;
+    const h = (s === 0 ? 13 : 8) + Math.floor(rng() * 5);
+    for (let k = 0; k < h; k++) {
+      const t = k / Math.max(1, h - 1);
+      const w = 1.35 - t * 0.85;
+      const col = basalt[(k + s) % basalt.length];
+      v.box(x, 1.2 + k * 0.9, z, w, 0.92, w, col);
+      // glowing fissure seams up the chimney
+      if (k > 2 && k % 3 === (s % 3)) {
+        g.box(x + (rng() > 0.5 ? w * 0.42 : -w * 0.42), 1.2 + k * 0.9, z, 0.26, 0.34, 0.5, k % 2 ? '#ff6b3a' : '#ffb347');
+      }
+      x += (rng() - 0.5) * 0.22;
+      z += (rng() - 0.5) * 0.22;
+    }
+    // molten vent mouth
+    g.box(x, 1.35 + h * 0.9, z, 0.95, 0.55, 0.95, '#ff7a3c');
+    g.box(x, 1.68 + h * 0.9, z, 0.6, 0.42, 0.6, '#ffe08a');
+    // drifting ember motes above the mouth
+    for (let m = 0; m < 3; m++) {
+      g.box(x + (rng() - 0.5) * 0.9, 2.2 + h * 0.9 + m * 0.75, z + (rng() - 0.5) * 0.9, 0.28, 0.28, 0.28, m === 2 ? '#ffe9b0' : '#ff9d4c');
+    }
+  }
+  // dead tube-worm / mineral spires around the base
+  for (let i = 0; i < 3; i++) {
+    const a = rng() * TAU;
+    const x = Math.cos(a) * (2.2 + rng() * 0.8);
+    const z = Math.sin(a) * (2.2 + rng() * 0.8);
+    const h = 2 + Math.floor(rng() * 3);
+    for (let k = 0; k < h; k++) {
+      v.box(x, 0.8 + k * 0.72, z, 0.62 - k * 0.08, 0.74, 0.62 - k * 0.08, k % 2 ? '#5c3b42' : '#3e272e');
+    }
+    g.box(x, 0.95 + h * 0.72, z, 0.36, 0.36, 0.36, '#ffb347');
+  }
+  group.add(voxMesh(v, 0.78, MAT.regular));
+  group.add(voxMesh(g, 0.78, MAT.glow));
+  return group;
+}
+
 function sideOf(n) { return n % 2 === 0 ? 1 : -1; }
 
 // ---------------------------------------------------------------------------
@@ -305,14 +386,16 @@ function sideOf(n) { return n % 2 === 0 ? 1 : -1; }
 // ---------------------------------------------------------------------------
 
 const ENV_ANCHORS = [
-  { d: 0, zone: ZONES[0] },
-  { d: 25, zone: ZONES[0] },
-  { d: 37, zone: ZONES[1] },
-  { d: 54, zone: ZONES[1] },
-  { d: 66, zone: ZONES[2] },
-  { d: 83, zone: ZONES[2] },
-  { d: 95, zone: ZONES[3] },
-  { d: 150, zone: ZONES[3] },
+  { d: 0, zone: ZONE_MAP.shallows },
+  { d: 26, zone: ZONE_MAP.shallows },
+  { d: 36, zone: ZONE_MAP.reef },
+  { d: 54, zone: ZONE_MAP.reef },
+  { d: 66, zone: ZONE_MAP.twilight },
+  { d: 82, zone: ZONE_MAP.twilight },
+  { d: 94, zone: ZONE_MAP.abyss },
+  { d: 104, zone: ZONE_MAP.abyss },
+  { d: 113, zone: ZONE_MAP.ember },
+  { d: 165, zone: ZONE_MAP.ember },
 ];
 
 export class World {
@@ -340,10 +423,19 @@ export class World {
     this._c1 = new THREE.Color();
     this._c2 = new THREE.Color();
     this._c3 = new THREE.Color();
+    this.zoneColors = {};
+    for (const zone of ZONES) {
+      this.zoneColors[zone.id] = {
+        top: new THREE.Color(zone.top),
+        horizon: new THREE.Color(zone.horizon),
+        bottom: new THREE.Color(zone.bottom),
+      };
+    }
 
     this.kelp = [];
     this.rays = [];
     this.glowMeshes = [];
+    this.emberLights = [];
     this.time = 0;
 
     this.buildSky();
@@ -433,8 +525,12 @@ export class World {
       this.scene.add(obj);
       heroSpots.push({ x, z });
     };
+    const sectorPoint = (zoneId, r, angleOffset) => {
+      const a = SPAWN_ANGLE + (SECTOR_OFFSET[zoneId] || 0) + angleOffset;
+      return { x: Math.cos(a) * r, z: Math.sin(a) * r };
+    };
 
-    // --- Curated hero reef just ahead of the starting position ------------
+    // --- Biome 1 · Sunlit Shallows: curated hero reef around spawn --------
     const heroCorals = [
       [-46.5, 13.5, 0, false, 0.7],
       [-38.8, 12.0, 1, true, 2.2],
@@ -469,55 +565,97 @@ export class World {
     arch.rotation.y = 0.35;
     place(-49.5, 25.5, arch);
 
-    // --- Kelp forest --------------------------------------------------------
-    const heroKelp = [
-      [-41.0, 15.5, 0.5], [-53.0, 13.5, 0.8], [-36.5, 20.5, 0.65], [-45.0, 23.5, 0.9],
-      [-55.0, 23.0, 0.75], [-40.0, 33.0, 0.85], [-30.5, 30.0, 0.6], [-50.5, 34.0, 0.9],
-      [-57.5, 14.0, 0.7], [-33.0, 8.0, 0.55], [-47.0, -5.0, 0.8], [-37.5, -8.0, 0.72],
-      [-56.0, 1.0, 0.66], [-41.0, 37.0, 0.8],
-    ];
-    for (const [x, z, scale] of heroKelp) {
+    // A few loose kelp blades around the nursery.
+    for (const [x, z, scale] of [[-41.0, 15.5, 0.55], [-53.0, 13.5, 0.62], [-36.5, 20.5, 0.5], [-55.0, 23.0, 0.58]]) {
       const k = buildKelp(rng);
       k.group.scale.setScalar(scale);
-      const y = floorAt(x, z, 0);
-      k.group.position.set(x, y, z);
+      k.group.position.set(x, floorAt(x, z), z);
       this.scene.add(k.group);
       this.kelp.push(k);
       heroSpots.push({ x, z });
     }
 
-    // --- Scattered shelf reef dressing --------------------------------------
-    const near = (x, z, dist) => heroSpots.some((s) => Math.hypot(s.x - x, s.z - z) < dist);
-    let placed = 0;
-    let guard = 0;
-    while (placed < 26 && guard++ < 400) {
-      const a = rng() * TAU;
-      const r = 37 + rng() * 25;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (Math.hypot(x + 44, z - 4) < 7 || near(x, z, 4.2)) continue;
-      const kind = rng();
-      let obj;
-      let kelp = null;
-      if (kind < 0.52) {
-        obj = buildCoral(rng, CORAL_PALETTES[Math.floor(rng() * CORAL_PALETTES.length)], rng() > 0.7);
-      } else if (kind < 0.75) {
-        kelp = buildKelp(rng);
-        kelp.group.scale.setScalar(0.55 + rng() * 0.4);
-        obj = kelp.group;
-      } else if (kind < 0.9) {
-        obj = buildBoulder(rng);
-      } else {
-        obj = buildBrainCoral(rng, '#ffb36b', '#e6d08a');
-      }
-      obj.rotation.y = rng() * TAU;
-      obj.position.set(x, floorAt(x, z), z);
-      this.scene.add(obj);
-      if (kelp) this.kelp.push(kelp);
+    // --- Biome 2 · Kelp Canopy: towering swaying forest --------------------
+    for (let i = 0; i < 11; i++) {
+      const off = (rng() * 2 - 1) * SECTOR_HALF * 0.78;
+      const r = 37.5 + rng() * 20;
+      const { x, z } = sectorPoint('kelp', r, off);
+      const k = buildKelp(rng);
+      k.group.scale.setScalar(0.78 + rng() * 0.28);
+      k.group.position.set(x, floorAt(x, z), z);
+      this.scene.add(k.group);
+      this.kelp.push(k);
       heroSpots.push({ x, z });
-      placed++;
     }
-    // A few boulders and coral on the trench lip for silhouette interest
+    for (let i = 0; i < 4; i++) {
+      const off = (rng() * 2 - 1) * SECTOR_HALF * 0.7;
+      const { x, z } = sectorPoint('kelp', 38 + rng() * 18, off);
+      const o = buildBoulder(rng);
+      o.rotation.y = rng() * TAU;
+      place(x, z, o);
+    }
+
+    // --- Biome 3 · Coral Labyrinth: dense spires, arches and brain coral --
+    for (let i = 0; i < 15; i++) {
+      const off = (rng() * 2 - 1) * SECTOR_HALF * 0.8;
+      const { x, z } = sectorPoint('coral', 37.5 + rng() * 20, off);
+      const roll = rng();
+      let obj;
+      if (roll < 0.5) obj = buildCoral(rng, CORAL_PALETTES[Math.floor(rng() * CORAL_PALETTES.length)], rng() > 0.5);
+      else if (roll < 0.72) obj = buildBrainCoral(rng, ['#ff8fb8', '#ffb36b', '#c7a6ff', '#7be0d1'][Math.floor(rng() * 4)], ['#b45c8f', '#e0784f', '#8a63d9', '#3c9f9c'][Math.floor(rng() * 4)]);
+      else if (roll < 0.92) obj = buildTubeCoral(rng, CORAL_PALETTES[Math.floor(rng() * CORAL_PALETTES.length)]);
+      else obj = buildBoulder(rng);
+      obj.rotation.y = rng() * TAU;
+      place(x, z, obj);
+    }
+    for (let i = 0; i < 2; i++) {
+      const { x, z } = sectorPoint('coral', 43 + i * 9, (i === 0 ? -1 : 1) * 0.42);
+      const a = buildArch();
+      a.rotation.y = rng() * TAU;
+      place(x, z, a);
+    }
+
+    // --- Scattered shelf dressing, distributed by biome sector -------------
+    const near = (x, z, dist) => heroSpots.some((s) => Math.hypot(s.x - x, s.z - z) < dist);
+    const scatterPlan = [
+      { zone: 'shallows', count: 12, mix: ['coral', 'coral', 'kelp', 'boulder', 'brain'] },
+      { zone: 'kelp', count: 9, mix: ['kelp', 'kelp', 'kelp', 'kelp', 'boulder'] },
+      { zone: 'coral', count: 16, mix: ['coral', 'coral', 'coral', 'brain', 'tube', 'boulder'] },
+    ];
+    for (const plan of scatterPlan) {
+      let placed = 0;
+      let guard = 0;
+      while (placed < plan.count && guard++ < 160) {
+        const off = (rng() * 2 - 1) * SECTOR_HALF * 0.9;
+        const r = 36.5 + rng() * 22;
+        const { x, z } = sectorPoint(plan.zone, r, off);
+        if (Math.hypot(x - START_POS.x, z - START_POS.z) < 7.5 || near(x, z, 4.2)) continue;
+        const kind = plan.mix[Math.floor(rng() * plan.mix.length)];
+        let obj;
+        let kelp = null;
+        if (kind === 'coral') {
+          obj = buildCoral(rng, CORAL_PALETTES[Math.floor(rng() * CORAL_PALETTES.length)], rng() > 0.68);
+        } else if (kind === 'kelp') {
+          kelp = buildKelp(rng);
+          kelp.group.scale.setScalar(plan.zone === 'kelp' ? 0.66 + rng() * 0.38 : 0.48 + rng() * 0.32);
+          obj = kelp.group;
+        } else if (kind === 'boulder') {
+          obj = buildBoulder(rng);
+        } else if (kind === 'tube') {
+          obj = buildTubeCoral(rng, CORAL_PALETTES[Math.floor(rng() * CORAL_PALETTES.length)]);
+        } else {
+          obj = buildBrainCoral(rng, '#ffb36b', '#e6d08a');
+        }
+        obj.rotation.y = rng() * TAU;
+        obj.position.set(x, floorAt(x, z), z);
+        this.scene.add(obj);
+        if (kelp) this.kelp.push(kelp);
+        heroSpots.push({ x, z });
+        placed++;
+      }
+    }
+
+    // --- Trench lip silhouettes --------------------------------------------
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * TAU + rng() * 0.3;
       const r = 31 + rng() * 4;
@@ -529,7 +667,7 @@ export class World {
       this.scene.add(obj);
     }
 
-    // --- Abyssal throne dressing --------------------------------------------
+    // --- Abyssal throne dressing -------------------------------------------
     const crystalPalettes = [
       ['#7df9ff', '#e6ffff'],
       ['#ff8a5c', '#ffe0a2'],
@@ -551,6 +689,35 @@ export class World {
     ribs.position.set(-1.5, floorAt(-1.5, 6.5), 6.5);
     ribs.rotation.y = 0.22;
     this.scene.add(ribs);
+
+    // --- Biome 6 · Ember Vent Fields: smoking chimneys on the pit floor ----
+    this.emberLights = [];
+    const ventSpots = [];
+    let ventsPlaced = 0;
+    let ventGuard = 0;
+    while (ventsPlaced < 10 && ventGuard++ < 80) {
+      const a = rng() * TAU;
+      const r = 4.5 + rng() * 18.5;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      if (Math.hypot(x - BOSS_POS.x, z - BOSS_POS.z) < 5) continue;
+      if (ventSpots.some((v) => Math.hypot(v.x - x, v.z - z) < 5.5)) continue;
+      const obj = buildVent(rng);
+      obj.position.set(x, floorAt(x, z), z);
+      obj.rotation.y = rng() * TAU;
+      obj.scale.setScalar(0.9 + rng() * 0.35);
+      this.scene.add(obj);
+      ventSpots.push({ x, z });
+      ventsPlaced++;
+    }
+    const emberColors = ['#ff7a3c', '#ffb347', '#ff4a26'];
+    for (let i = 0; i < Math.min(3, ventSpots.length); i++) {
+      const v = ventSpots[i * 3] || ventSpots[i];
+      const light = new THREE.PointLight(emberColors[i % emberColors.length], 58, 32, 2);
+      light.position.set(v.x, floorAt(v.x, v.z) + 7.5, v.z);
+      this.scene.add(light);
+      this.emberLights.push(light);
+    }
 
     // A couple of deep lights around the throne.
     const l1 = new THREE.PointLight('#7df9ff', 55, 34, 2);
@@ -774,10 +941,13 @@ export class World {
       this.deepLights[0].intensity = 48 + Math.sin(time * 1.7) * 10;
       this.deepLights[1].intensity = 44 + Math.sin(time * 1.3 + 1.5) * 10;
     }
+    for (let i = 0; i < this.emberLights.length; i++) {
+      this.emberLights[i].intensity = 50 + Math.sin(time * (2.1 + i * 0.37) + i * 1.7) * 16;
+    }
     this.updateParticles(dt, camera);
   }
 
-  updateEnvironment(depth, time, camera) {
+  updateEnvironment(depth, time, camera, zone = null) {
     const keys = this.envKeys;
     let a = keys[0];
     let b = keys[keys.length - 1];
@@ -795,6 +965,20 @@ export class World {
     this._c1.copy(a.top).lerp(b.top, t);
     this._c2.copy(a.horizon).lerp(b.horizon, t);
     this._c3.copy(a.bottom).lerp(b.bottom, t);
+    let fogNear = a.fogNear + (b.fogNear - a.fogNear) * t;
+    let fogFar = a.fogFar + (b.fogFar - a.fogFar) * t;
+
+    // Shallow horizontal biomes share the 0–32m water column, so tint the
+    // atmosphere toward the active sector's palette.
+    const zc = zone && depth < 32 ? this.zoneColors[zone.id] : null;
+    if (zc) {
+      const k = zone.id === 'shallows' ? 0.25 : 0.52;
+      this._c1.lerp(zc.top, k);
+      this._c2.lerp(zc.horizon, k);
+      this._c3.lerp(zc.bottom, k);
+      fogNear += (zone.fogNear - fogNear) * 0.6;
+      fogFar += (zone.fogFar - fogFar) * 0.6;
+    }
 
     const u = this.sky.material.uniforms;
     u.uTop.value.copy(this._c1);
@@ -804,8 +988,8 @@ export class World {
     u.uDay.value = 0.15 + day * 0.85;
 
     this.scene.fog.color.copy(this._c2);
-    this.scene.fog.near = a.fogNear + (b.fogNear - a.fogNear) * t;
-    this.scene.fog.far = a.fogFar + (b.fogFar - a.fogFar) * t;
+    this.scene.fog.near = fogNear;
+    this.scene.fog.far = fogFar;
     this.renderer.setClearColor(this._c2, 1);
 
     const d = Math.max(0, Math.min(1, depth / 105));

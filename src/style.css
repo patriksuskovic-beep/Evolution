@@ -593,7 +593,7 @@ kbd {
 
 #zone-banner {
   position: absolute;
-  top: 21%;
+  bottom: 140px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 13;
@@ -2401,13 +2401,13 @@ kbd {
   #hud-bottom-left {
     left: 10px;
     right: 10px;
-    bottom: 144px;
+    bottom: 146px;
     width: auto;
-    padding: 7px 10px 7px;
+    padding: 8px 11px 8px;
     border-radius: 13px;
   }
   .vital-head {
-    margin-bottom: 4px;
+    margin-bottom: 5px;
   }
   .phase-label {
     font-size: 9.5px;
@@ -2416,13 +2416,13 @@ kbd {
     font-size: 8.5px;
   }
   .hp-bar {
-    height: 16px;
+    height: 18px;
   }
   .hp-text {
     font-size: 11px;
   }
   .vital-stats {
-    margin-top: 5px;
+    margin-top: 7px;
     font-size: 8.5px;
   }
   .vital-stats span:nth-child(4) {
@@ -2478,8 +2478,8 @@ kbd {
     position: absolute;
     right: 16px;
     bottom: 20px;
-    width: 168px;
-    height: 104px;
+    width: 160px;
+    height: 96px;
     pointer-events: none;
   }
   .touch-btn {
@@ -2528,11 +2528,11 @@ kbd {
   .t-dash {
     width: 58px;
     height: 58px;
-    right: 94px;
+    right: 96px;
     bottom: 8px;
   }
   #toasts {
-    top: 140px;
+    top: 148px;
     right: 10px;
     width: min(300px, calc(100vw - 20px));
   }
@@ -2548,7 +2548,7 @@ kbd {
   }
   #boss-bar {
     top: auto;
-    bottom: 296px;
+    bottom: 312px;
     width: calc(100vw - 36px);
   }
   #boss-bar .boss-head {
@@ -2564,7 +2564,8 @@ kbd {
     height: 11px;
   }
   #zone-banner {
-    top: 25%;
+    top: auto;
+    bottom: 248px;
     padding: 8px 18px;
   }
   .zone-banner-kicker {

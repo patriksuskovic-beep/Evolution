@@ -191,7 +191,7 @@ const player = {
   speedNorm: 0,
 };
 
-const cam = { yaw: player.yaw + Math.PI, pitch: 0, dist: 12.5, targetDist: 12.5, shake: 0 };
+const cam = { yaw: player.yaw + Math.PI, pitch: 0.1, dist: 12.5, targetDist: 12.5, shake: 0 };
 
 function deriveStats(organs) {
   const has = (id) => organs.includes(id);
@@ -1271,26 +1271,24 @@ function readInput(out) {
     (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
     (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) +
     touch.x;
+  // Keyboard Space / C remain as optional vertical trim, not required.
   const vi = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0);
   let ix = clamp(ri, -1, 1);
   let iz = clamp(fi, -1, 1);
-  const m2 = Math.hypot(ix, iz);
-  if (m2 > 1) { ix /= m2; iz /= m2; }
-  // Move along the camera's view direction: looking up and moving forward
-  // swims upward, looking down and moving forward dives.
-  const cp = Math.cos(cam.pitch);
-  const sp = Math.sin(cam.pitch);
-  const cfx = -Math.sin(cam.yaw) * cp;
-  const cfy = -sp;
-  const cfz = -Math.cos(cam.yaw) * cp;
+  const m = Math.hypot(ix, iz);
+  if (m > 1) { ix /= m; iz /= m; }
+  const cfx = -Math.sin(cam.yaw);
+  const cfz = -Math.cos(cam.yaw);
   const crx = Math.cos(cam.yaw);
   const crz = -Math.sin(cam.yaw);
-  let mx = cfx * iz + crx * ix;
-  let my = cfy * iz;
-  let mz = cfz * iz + crz * ix;
-  const m = Math.hypot(mx, my, mz);
-  if (m > 1) { mx /= m; my /= m; mz /= m; }
-  out.set(mx, clamp(my + vi, -1, 1), mz);
+  // Forward / backward now follow the camera's pitch: look up while moving
+  // forward to rise, look down while moving forward to dive.
+  const cp = Math.cos(cam.pitch);
+  const sp = Math.sin(cam.pitch);
+  const fx = cfx * iz * cp + crx * ix;
+  const fy = clamp(-sp * iz + vi * 0.7, -1, 1);
+  const fz = cfz * iz * cp + crz * ix;
+  out.set(fx, fy, fz);
   return out;
 }
 
@@ -1347,13 +1345,11 @@ function updatePlayerMovement(dt) {
 function triggerDash() {
   if (game.state !== 'playing' || !player.alive || player.dashCd > 0 || player.dashT > 0) return;
   const move = readInput(_v2).clone();
-  const h = Math.hypot(move.x, move.z);
-  if (h > 0.1) {
-    move.y *= 0.7;
-    move.normalize();
-  } else {
-    move.set(Math.sin(player.yaw), move.y * 0.7, Math.cos(player.yaw)).normalize();
+  if (move.lengthSq() < 0.01) {
+    const cp = Math.cos(cam.pitch);
+    move.set(-Math.sin(cam.yaw) * cp, -Math.sin(cam.pitch), -Math.cos(cam.yaw) * cp);
   }
+  move.normalize();
   player.dashDir.copy(move);
   player.dashT = 0.32;
   player.dashCd = player.stats.dashCdMax;
@@ -2582,7 +2578,7 @@ function resetGame() {
   player.model.group.visible = true;
 
   cam.yaw = player.yaw + Math.PI;
-  cam.pitch = 0;
+  cam.pitch = 0.1;
   cam.dist = 12.5;
   cam.targetDist = 12.5;
   cam.shake = 0;
@@ -2795,7 +2791,7 @@ function bindEvents() {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
     if (drag.moved) {
       cam.yaw -= dx * 0.0055;
-      cam.pitch = clamp(cam.pitch + dy * 0.0045, -0.85, 1.12);
+      cam.pitch = clamp(cam.pitch + dy * 0.0045, -0.85, 1.05);
     }
   });
   const endDrag = (e) => {

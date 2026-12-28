@@ -3,276 +3,170 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#031820" />
+    <meta name="theme-color" content="#2a1711" />
     <meta
       name="description"
-      content="Tideborn is a 3D voxel evolution game. Start as a tiny fish, devour other creatures, absorb their DNA, splice new organs in the Evolution Lab, and rise from prey to apex predator."
+      content="Rawr & Order is a cartoon 2D co-op game: two dino chefs run a busy drive-thru, cooking burgers, fries and fizzes for hungry prehistoric customers."
     />
-    <title>TIDEBORN — Voxel Evolution</title>
+    <title>RAWR &amp; ORDER — Dino Drive-Thru Co-op</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2306202b'/%3E%3Cpath d='M5 16c5-8 13-8 18 0-5 8-13 8-18 0z' fill='%237df5e2'/%3E%3Cpath d='M23 16l5-4v8z' fill='%23ffd166'/%3E%3Ccircle cx='11' cy='15' r='1.6' fill='%2306202b'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a1711'/%3E%3Cpath d='M6 20c0-6 4-10 10-10s10 4 10 10H6z' fill='%23ffd166'/%3E%3Cpath d='M6 20h20v4H6z' fill='%23ef5b3f'/%3E%3Ccircle cx='12' cy='16' r='1.5' fill='%232a1711'/%3E%3Ccircle cx='20' cy='16' r='1.5' fill='%232a1711'/%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-CXW37ByN.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-TloucBrB.css">
+    <script type="module" crossorigin src="./assets/index-BU_Ji8Ft.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-t8pyqvZM.css">
   </head>
   <body>
     <div id="app">
-      <canvas id="game-canvas" aria-label="Tideborn 3D ocean"></canvas>
-      <div id="underwater-grade" aria-hidden="true"></div>
-      <div id="vignette" aria-hidden="true"></div>
-      <div id="damage-flash" aria-hidden="true"></div>
+      <canvas id="game-canvas" aria-label="Rawr and Order dino drive-thru kitchen"></canvas>
 
       <!-- ============================== HUD ============================== -->
       <div id="hud" class="hidden" aria-live="off">
-        <div id="hud-top-left">
-          <div class="zone-card glass">
-            <div class="zone-main">
-              <div class="zone-sigil" id="zone-sigil"></div>
-              <div class="zone-text">
-                <span class="eyebrow">CURRENT BIOME</span>
-                <strong id="zone-name">Sunlit Shallows</strong>
-              </div>
-              <div class="depth-readout"><span id="depth-value">10</span><small>m</small></div>
+        <div class="hud-top">
+          <div class="hud-group hud-left">
+            <div class="hud-chip shift-chip">
+              <span class="chip-label">SHIFT</span>
+              <b id="hud-shift">1/3</b>
             </div>
-            <div class="depth-track">
-              <div class="depth-fill" id="depth-fill"></div>
-              <i class="depth-marker" id="depth-marker"></i>
+            <div class="hud-chip progress-chip">
+              <span class="progress-name" id="hud-shift-name">Soft Launch</span>
+              <div class="mini-track"><i id="hud-progress-fill"></i></div>
+              <b id="hud-served">0/8</b>
             </div>
-            <div class="depth-scale"><span>0m</span><span>32m</span><span>60m</span><span>90m+</span></div>
+            <div class="hud-chip combo-chip hidden" id="combo-chip">COMBO <b id="hud-combo">x2</b></div>
           </div>
-          <div class="mission glass">
-            <div class="mission-head">
-              <span class="eyebrow">NEXT STEP</span>
-              <span class="mission-count" id="mission-count">0 / 8 ORGANS</span>
+
+          <div class="hud-group hud-center">
+            <div class="hud-chip hearts-chip" id="hud-hearts" aria-label="Reputation"></div>
+          </div>
+
+          <div class="hud-group hud-right">
+            <div class="hud-chip coins-chip">
+              <span class="coin-dot" aria-hidden="true">$</span>
+              <b id="hud-coins">0</b>
             </div>
-            <div class="mission-text" id="mission-text">Open the Evolution Lab and grow your first organ.</div>
+            <button id="sound-button" class="icon-button" type="button" aria-label="Toggle sound" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 9v6h4l5 4V5L8 9z" />
+                <path class="sound-wave" d="M16.5 9c1.5 1.6 1.5 4.4 0 6M19.4 6.4c3.2 3.2 3.2 8 0 11.2" />
+                <path class="sound-x" d="M16.5 9.5l5 5M21.5 9.5l-5 5" />
+              </svg>
+            </button>
+            <button id="pause-button" class="icon-button" type="button" aria-label="Pause game">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="5" width="4.4" height="14" rx="1.6" />
+                <rect x="13.6" y="5" width="4.4" height="14" rx="1.6" />
+              </svg>
+            </button>
           </div>
         </div>
 
-        <div id="hud-top-right">
-          <div class="ep-chip glass" title="Evolution Points — earned by devouring creatures">
-            <span class="ep-gem" aria-hidden="true">◆</span>
-            <div>
-              <span class="eyebrow">EVOLUTION PTS</span>
-              <strong id="ep-value">2</strong>
-            </div>
-          </div>
-          <button id="lab-button" class="btn-lab" type="button" aria-label="Open Evolution Lab">
-            <span class="btn-lab-icon" id="lab-button-icon"></span>
-            <span class="btn-lab-label">EVOLUTION LAB</span>
-            <kbd>E</kbd>
-            <span id="lab-badge" class="badge hidden">!</span>
-          </button>
-          <button id="sound-button" class="icon-button" type="button" aria-label="Toggle sound" aria-pressed="true"></button>
-          <button id="pause-button" class="icon-button" type="button" aria-label="Pause game"></button>
-        </div>
-
-        <div id="boss-bar" class="hidden">
-          <div class="boss-head">
-            <span class="boss-tag">ABYSSAL TYRANT</span>
-            <strong id="boss-name">DREADMAW LEVIATHAN</strong>
-            <span id="boss-status">DEVOUR IT TO CLAIM THE APEX CROWN</span>
-          </div>
-          <div class="boss-track"><div id="boss-fill"></div><i class="boss-shine"></i></div>
-        </div>
-
-        <div id="zone-banner" class="hidden">
-          <span class="zone-banner-kicker" id="zone-banner-kicker">ENTERING</span>
-          <strong id="zone-banner-title">REEF DROP</strong>
-          <span class="zone-banner-sub" id="zone-banner-sub">32–60m</span>
-        </div>
-
-        <div id="target-reticle" class="hidden" aria-hidden="true">
-          <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-          <div class="target-tag"><span class="target-dot" id="target-dot"></span><b id="target-name"></b><span id="target-tier"></span></div>
-          <div class="target-bar"><i id="target-hp-fill"></i></div>
-          <div class="target-sub" id="target-sub"></div>
-        </div>
-
-        <div id="waypoint" class="hidden" aria-hidden="true">
-          <span class="wp-diamond">◆</span>
-          <span class="wp-label"><b id="wp-title">ABYSSAL RIFT</b><small id="wp-dist">42m</small></span>
-        </div>
-
-        <div id="float-layer" aria-hidden="true"></div>
         <div id="toasts" aria-live="polite"></div>
+      </div>
 
-        <div id="hud-bottom-left" class="glass vitals">
-          <div class="vital-head">
-            <span class="phase-label" id="phase-label">DRIFTING FRY</span>
-            <span class="vital-organs" id="organ-count">0 ORGANS</span>
-          </div>
-          <div class="hp-bar">
-            <div class="hp-fill" id="hp-fill"></div>
-            <span class="hp-text" id="hp-text">60 / 60</span>
-          </div>
-          <div class="vital-stats">
-            <span>BITE <b id="stat-dmg">10</b></span>
-            <span>SWIM <b id="stat-spd">100%</b></span>
-            <span>ARMOR <b id="stat-arm">0%</b></span>
-            <span>EP <b id="stat-ep">x1.0</b></span>
-          </div>
-        </div>
+      <div id="mobile-help" class="hidden" aria-hidden="true">Joystick: move &nbsp;·&nbsp; ACT: cook, grab &amp; serve</div>
 
-        <div id="hud-bottom-center" aria-hidden="true">
-          <div class="action-tile" id="action-bite">
-            <span class="action-icon" id="action-icon-bite"></span>
-            <div class="action-text"><b>BITE</b><small>Click / F</small></div>
-            <i class="cooldown" id="cd-bite"></i>
-          </div>
-          <div class="action-tile" id="action-dash">
-            <span class="action-icon" id="action-icon-dash"></span>
-            <div class="action-text"><b>DASH</b><small>Shift</small></div>
-            <i class="cooldown" id="cd-dash"></i>
-          </div>
-          <div class="action-tile static">
-            <span class="action-icon" id="action-icon-rise"></span>
-            <div class="action-text"><b>RISE</b><small>Space</small></div>
-          </div>
-          <div class="action-tile static">
-            <span class="action-icon" id="action-icon-dive"></span>
-            <div class="action-text"><b>DIVE</b><small>C</small></div>
-          </div>
-        </div>
-
-        <div id="hud-bottom-right" class="glass radar-card" aria-hidden="true">
-          <canvas id="radar" width="168" height="168"></canvas>
-          <div class="radar-caption"><span>SONAR</span><span id="radar-zone">RANGE 38m</span></div>
-        </div>
-
-        <div id="touch-controls">
-          <div id="joystick" aria-label="Swim joystick"><div id="joystick-knob"></div></div>
-          <div class="touch-buttons">
-            <button class="touch-btn t-rise" type="button" data-touch="rise">▲<span>RISE</span></button>
-            <button class="touch-btn t-dash" type="button" data-touch="dash">»<span>DASH</span></button>
-            <button class="touch-btn t-dive" type="button" data-touch="dive">▼<span>DIVE</span></button>
-            <button class="touch-btn t-bite" type="button" data-touch="bite">BITE</button>
-          </div>
-        </div>
+      <!-- ============================ TOUCH CONTROLS ============================ -->
+      <div id="touch-controls" class="hidden" aria-hidden="true">
+        <div id="joystick"><div id="joystick-knob"></div></div>
+        <button id="touch-action" type="button">
+          <span class="touch-action-key">E</span>
+          <span class="touch-action-label">ACT</span>
+        </button>
       </div>
 
       <!-- ============================ TITLE SCREEN ============================ -->
       <div id="title-screen" class="overlay title-screen">
-        <div class="title-shade" aria-hidden="true"></div>
-        <main class="title-content">
-          <div class="title-kicker"><span class="pulse-dot"></span> A VOXEL EVOLUTION ODYSSEY</div>
-          <h1 class="logo" aria-label="Tideborn">
-            <span class="logo-tide">TIDE</span><span class="logo-born">BORN</span>
+        <div class="title-panel">
+          <div class="title-kicker"><span class="kicker-dot"></span> A 2-PLAYER KITCHEN CRASH</div>
+
+          <h1 class="logo" aria-label="Rawr and Order — Dino Drive-Thru">
+            <span class="logo-row logo-row-one">
+              <span class="logo-rawr">RAWR</span>
+              <span class="logo-amp">&amp;</span>
+            </span>
+            <span class="logo-row logo-row-two">
+              <span class="logo-order">ORDER</span>
+              <span class="logo-tag">DINO<br />DRIVE-THRU</span>
+            </span>
           </h1>
-          <div class="logo-row"><span class="logo-rule"></span><span class="logo-sub">EVOLUTION</span><span class="logo-rule"></span></div>
+
           <p class="title-lead">
-            You begin as <em>prey</em>. Devour the reef’s creatures, harvest their DNA, grow their organs, and evolve into the ocean’s
-            <em>apex predator</em>.
+            Two dino chefs. One tiny kitchen. A whole lotta hungry customers.
+            <strong>Cook, carry &amp; serve together</strong> before the lunch rush goes extinct!
           </p>
+
+          <div class="mode-picker" role="radiogroup" aria-label="Game mode">
+            <button class="mode-card" data-mode="solo" role="radio" aria-checked="false" type="button">
+              <span class="mode-icon">1</span>
+              <span class="mode-text"><b>Solo Shift</b><small>One dino army</small></span>
+            </button>
+            <button class="mode-card active" data-mode="coop" role="radio" aria-checked="true" type="button">
+              <span class="mode-icon">2</span>
+              <span class="mode-text"><b>Co-op Chaos</b><small>2 chefs, 1 kitchen</small></span>
+            </button>
+          </div>
+
           <div class="title-actions">
             <button id="start-button" class="btn-primary" type="button">
-              <span>Start Game</span>
+              <span>Start the Lunch Rush</span>
               <span class="btn-arrow">→</span>
             </button>
-            <div class="title-hint">Every creature you eat can become a part of you.</div>
+            <div class="title-hint">3 shifts · 3 stations · 5 dino customers</div>
           </div>
-          <div class="title-pillars">
-            <div class="pillar"><strong>14</strong><span>Evolvable Organs</span></div>
-            <div class="pillar"><strong>14</strong><span>Voxel Species</span></div>
-            <div class="pillar"><strong>4</strong><span>Ocean Biomes</span></div>
-            <div class="pillar"><strong>1</strong><span>Apex Throne</span></div>
-          </div>
+
           <div class="control-strip">
-            <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><small>Swim</small></div>
-            <div><span class="keys"><kbd>Drag</kbd></span><small>Orbit camera</small></div>
-            <div><span class="keys"><kbd>Click</kbd><kbd>F</kbd></span><small>Bite</small></div>
-            <div><span class="keys"><kbd>Shift</kbd></span><small>Dash</small></div>
-            <div><span class="keys"><kbd>Space</kbd><kbd>C</kbd></span><small>Rise / Dive</small></div>
-            <div><span class="keys"><kbd>E</kbd></span><small>Evolution Lab</small></div>
-          </div>
-        </main>
-        <aside class="specimen-card glass">
-          <div class="specimen-top"><span class="eyebrow">SPECIMEN 001</span><span class="specimen-status">PREY</span></div>
-          <div class="specimen-name">TIDEBORN FRY</div>
-          <p>Small. Soft. Delicious. On day one, everything in the reef wants a bite of you.</p>
-          <div class="specimen-rows">
-            <div><span>Threat level</span><b class="threat-pips"><i></i><i></i><i></i><i></i><i></i></b></div>
-            <div><span>Diet</span><b>Anything smaller</b></div>
-            <div><span>Evolution</span><b>Unlimited</b></div>
-          </div>
-          <div class="specimen-tip"><span class="eyebrow">SURVIVAL TIP</span> Eat what has the parts you want. DNA is inherited.</div>
-        </aside>
-        <div class="title-footer">
-          <span>Drag to orbit · Scroll to zoom · Your first 2 EP are already in the Lab</span>
-          <span class="title-sound-note" id="title-sound-note">Sound on</span>
-        </div>
-      </div>
-
-      <!-- ============================ EVOLUTION LAB ============================ -->
-      <div id="lab-overlay" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="lab-title">
-        <div class="lab-shell">
-          <header class="lab-header">
-            <div class="lab-title-wrap">
-              <div class="eyebrow">GENETIC ARCHIVE // SPECIMEN 001</div>
-              <h2 id="lab-title">EVOLUTION <span>LAB</span></h2>
+            <div class="ctrl ctrl-p1">
+              <span class="ctrl-tag">P1 · REXY</span>
+              <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <kbd>E</kbd>/<kbd>Space</kbd> act</div>
             </div>
-            <div class="lab-header-right">
-              <div class="ep-big glass">
-                <span class="ep-gem" aria-hidden="true">◆</span>
-                <div><span class="eyebrow">EVOLUTION POINTS</span><strong id="lab-ep">2</strong></div>
-              </div>
-              <button id="lab-close" class="btn-ghost" type="button">Return to Hunt <kbd>ESC</kbd></button>
+            <div class="ctrl ctrl-p2">
+              <span class="ctrl-tag">P2 · SPIKE</span>
+              <div><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> move <kbd>Enter</kbd> act</div>
             </div>
-          </header>
-          <div class="lab-body">
-            <section class="lab-tree-panel">
-              <div class="lab-panel-head">
-                <span class="eyebrow">ORGAN SKILL TREE</span>
-                <span class="lab-hint">Select an organ, then splice it into your genome</span>
-              </div>
-              <div id="lab-tree"></div>
-            </section>
-            <aside class="lab-side">
-              <div class="preview-card">
-                <canvas id="lab-preview"></canvas>
-                <div class="preview-overlay"><span class="eyebrow">LIVE SPECIMEN</span><span id="preview-name">TIDEBORN FRY</span></div>
-              </div>
-              <div id="node-detail" class="node-detail"></div>
-              <div class="side-columns">
-                <div class="stat-card">
-                  <span class="eyebrow">COMBAT READOUT</span>
-                  <div id="lab-stats"></div>
-                </div>
-                <div class="dna-card">
-                  <span class="eyebrow">DNA CODEX</span>
-                  <div id="dna-codex"></div>
-                </div>
-              </div>
-            </aside>
+            <div class="ctrl ctrl-esc">
+              <span class="ctrl-tag">PAUSE</span>
+              <div><kbd>Esc</kbd> pause · <kbd>M</kbd> mute</div>
+            </div>
+          </div>
+        </div>
+        <div class="title-credit">FRESH FROM THE VOLCANO GRILL · EST. 66 MILLION BC</div>
+      </div>
+
+      <!-- ============================ PAUSE MODAL ============================ -->
+      <div id="pause-modal" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="modal-card">
+          <div class="modal-kicker">KITCHEN ON HOLD</div>
+          <h2 id="pause-title" class="modal-title">PAUSED</h2>
+          <p class="modal-copy">The fries aren't getting any warmer. Ready when you are, chefs.</p>
+          <div class="modal-controls">
+            <div><span class="dot p1"></span><b>Rexy:</b> WASD + E / Space</div>
+            <div><span class="dot p2"></span><b>Spike:</b> Arrow keys + Enter</div>
+          </div>
+          <div class="modal-actions">
+            <button id="resume-button" class="btn-primary" type="button">Resume Shift <span class="btn-arrow">→</span></button>
+            <button id="restart-button" class="btn-secondary" type="button">Restart Shift</button>
+            <button id="quit-button" class="btn-ghost" type="button">Quit to Title</button>
           </div>
         </div>
       </div>
 
-      <!-- ============================ PAUSE ============================ -->
-      <div id="pause-overlay" class="overlay modal hidden" role="dialog" aria-modal="true">
-        <div class="pause-shell glass-strong">
-          <div class="eyebrow">THE TIDE WAITS</div>
-          <h2>PAUSED</h2>
-          <p class="pause-lead">The reef will hold its breath until you return.</p>
-          <div class="pause-actions">
-            <button id="resume-button" class="btn-primary" type="button"><span>Resume Hunt</span><span class="btn-arrow">→</span></button>
-            <button id="restart-button" class="btn-ghost" type="button">Evolve Again</button>
+      <!-- ============================ RESULT MODAL ============================ -->
+      <div id="result-modal" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
+        <div class="modal-card result-card">
+          <div class="result-burst" id="result-burst" aria-hidden="true"></div>
+          <div class="modal-kicker" id="result-kicker">SHIFT COMPLETE</div>
+          <h2 id="result-title" class="modal-title">ORDER UP!</h2>
+          <div class="result-stars" id="result-stars" aria-hidden="true"></div>
+          <p class="modal-copy" id="result-copy"></p>
+          <div class="result-stats" id="result-stats"></div>
+          <div class="modal-actions">
+            <button id="result-primary" class="btn-primary" type="button">Next Shift <span class="btn-arrow">→</span></button>
+            <button id="result-secondary" class="btn-secondary" type="button">Back to Title</button>
           </div>
-          <div class="pause-controls">
-            <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Swim relative to camera</span></div>
-            <div><kbd>Drag</kbd><span>Orbit camera</span><kbd>Scroll</kbd><span>Zoom</span></div>
-            <div><kbd>Click</kbd><kbd>F</kbd><span>Bite</span><kbd>Shift</kbd><span>Dash</span></div>
-            <div><kbd>Space</kbd><kbd>C</kbd><span>Rise / Dive</span><kbd>E</kbd><span>Evolution Lab</span></div>
-          </div>
-          <p class="pause-tip">Predators with parts you want show a <b>NEW DNA</b> tag under your reticle. Green dots on the sonar are prey; red are hunters.</p>
         </div>
-      </div>
-
-      <!-- ============================ END SCREEN ============================ -->
-      <div id="end-overlay" class="overlay modal hidden" role="dialog" aria-modal="true">
-        <div class="end-shell" id="end-shell"></div>
       </div>
     </div>
+
   </body>
 </html>

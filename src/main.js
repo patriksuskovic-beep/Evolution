@@ -1,2467 +1,1233 @@
-// ---------------------------------------------------------------------------
-// TIDEBORN — Voxel Evolution
-// Main game loop: player, fauna AI, combat, evolution lab, HUD and progression.
-// ---------------------------------------------------------------------------
-import * as THREE from 'three';
+// RAWR & ORDER — a cartoon 2D co-op dino drive-thru game
 import '@fontsource-variable/outfit';
 import '@fontsource/silkscreen';
 import './style.css';
-
-import { World, floorAt } from './world.js';
-import { buildPlayerModel } from './playerModel.js';
-import { buildFaunaModel } from './faunaModels.js';
+import * as Art from './art.js';
 import { AudioEngine } from './audio.js';
-import { clamp, damp, dampAngle } from './models.js';
-import {
-  START_POS,
-  WORLD_RADIUS,
-  BOSS_POS,
-  getZone,
-  DNA,
-  BRANCHES,
-  SKILLS,
-  SKILL_MAP,
-  SPECIES,
-  playerPhase,
-} from './data.js';
 
-// ===========================================================================
-// Constants & helpers
-// ===========================================================================
+const {
+  W, H, TAU, SLOT_X, STATION_INFO, CUSTOMER_SPECIES, clamp, lerp, easeOutBack, easeOutCubic,
+  rr, fillStroke, fsRR, outlinedText, drawHeart, drawItem, INK,
+} = Art;
 
-const TAU = Math.PI * 2;
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+const ITEM_KEYS = ['burger', 'fries', 'soda'];
+const MENU = {
+  burger: { name: 'Raptor Burger', short: 'BURGER', price: 8, cook: 5.0, window: 9.5 },
+  fries: { name: 'Lava Fries', short: 'FRIES', price: 6, cook: 3.8, window: 9.0 },
+  soda: { name: 'Triassic Fizz', short: 'FIZZ', price: 5, cook: 2.1, window: 9.5 },
+};
+const SHIFTS = [
+  { name: 'Soft Launch', coop: 8, solo: 6, maxActive: 2, spawn: [3.2, 4.3], patience: -2, counts: [0.62, 0.38, 0] },
+  { name: 'Lunch Rush', coop: 12, solo: 9, maxActive: 3, spawn: [2.5, 3.5], patience: -5, counts: [0.25, 0.5, 0.25] },
+  { name: 'Grand Opening', coop: 16, solo: 12, maxActive: 4, spawn: [2.0, 3.0], patience: -8, counts: [0, 0.45, 0.55] },
+];
+const WALK_BOUNDS = { x1: 64, x2: 1216, y1: 342, y2: 594 };
+const PLAYER_SPEED = 258;
+const P1_ACTIONS = ['KeyE', 'Space', 'KeyF'];
+const P2_ACTIONS = ['Enter', 'NumpadEnter', 'ShiftRight', 'Slash'];
+const MOVE_KEYS = {
+  p1: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
+  p2: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
+};
+const rand = (a, b) => a + Math.random() * (b - a);
 const $ = (id) => document.getElementById(id);
-const fmtMult = (n) => {
-  const fixed = n.toFixed(2);
-  return fixed.endsWith('0') ? n.toFixed(1) : fixed;
-};
-const fmtTime = (sec) => {
-  const s = Math.max(0, Math.floor(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
-const ZONE_Y = {
-  shallows: [-25, -4],
-  reef: [-58, -34],
-  twilight: [-88, -62],
-  abyss: [-114, -95],
-};
-
-const ZONE_ICONS = { shallows: 'sun', reef: 'wave', twilight: 'moon', abyss: 'crown' };
-
-const SPECIES_COLORS = {
-  krill: '#9ffcff',
-  fry: '#ffd166',
-  needle: '#ff5f6d',
-  crab: '#ff8a66',
-  puffer: '#ffd166',
-  jelly: '#ff8be8',
-  turtle: '#8be08a',
-  barracuda: '#9ff0ff',
-  eel: '#ffe45c',
-  angler: '#7df9ff',
-  shark: '#8fd8ff',
-  squid: '#e08cff',
-  orca: '#dfe9ff',
-  leviathan: '#ff9d5c',
-};
 
 // ---------------------------------------------------------------------------
-// SVG icon set (all inline, stroke = currentColor)
+// DOM
 // ---------------------------------------------------------------------------
-
-const ICON_PATHS = {
-  jaw: '<path d="M4 9c2.5-2 5-2 8 0s5.5 2 8 0"/><path d="M4 9c0 4.5 2.2 7.5 5.2 8.6l.9-3 1.9 2.7 1.9-2.7.9 3C17.8 16.5 20 13.5 20 9"/>',
-  fangs: '<path d="M4 5h16"/><path d="M6 5l1.5 9L10 9l2 9 2-9 2.5 5L18 5"/>',
-  claw: '<path d="M12 3C7 3 4 7 4 11c0 3 2 5 4.5 5.5L9 11l3-2"/><path d="M12 3c5 0 8 4 8 8 0 3-2 5-4.5 5.5L15 11l-3-2"/><path d="M9 11c1.5 1 4.5 1 6 0"/>',
-  bolt: '<path d="M13 2 5 13h6l-1 9 9-12h-6z"/>',
-  fin: '<path d="M4 19c6-1 11-6 13-14 3 6 2 13-3 16-3 1.5-7 1-10-2z"/><path d="M7 17c3-2 5-5 7-9"/>',
-  torpedo: '<path d="M3 12h11"/><path d="M10 6l8 6-8 6z"/><path d="M5 8l3 4-3 4"/>',
-  tentacle: '<path d="M7 3c0 4-2 5-2 8s3 4 3 7 2 3 2 3"/><path d="M12 3c0 4 2 5 2 8s-3 4-3 7"/><path d="M17 3c0 4 2 5 2 8s-3 4-3 7"/>',
-  lure: '<path d="M12 8V6c0-2.5 3-3 4.5-1"/><circle cx="12" cy="14" r="5"/><path d="M10 14h4M12 12v4"/>',
-  scale: '<path d="M12 3 4 8l8 5 8-5z"/><path d="M4 13l8 5 8-5"/><path d="M12 8v10"/>',
-  shell: '<path d="M4 18a8 8 0 0 1 16 0z"/><path d="M12 10v8M8 11l1 7M16 11l-1 7"/>',
-  spine: '<path d="M12 21V9"/><path d="M12 9 8 5M12 9l4-4M7 14l-3-2M17 14l3-2"/>',
-  core: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
-  titan: '<path d="M12 3l4 4H8z"/><path d="M5 21v-9M12 21V9M19 21v-9"/><path d="M5 14l-2-2M19 14l2-2"/>',
-  crown: '<path d="M3 18h18l1-10-5 4-5-8-5 8-5-4z"/><path d="M4 21h16"/>',
-  dna: '<path d="M7 3c0 5 10 5 10 9s-10 4-10 9"/><path d="M17 3c0 5-10 5-10 9s10 4 10 9"/><path d="M8 7h8M8 17h8"/>',
-  soundOn: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9c1.5 1.5 1.5 4.5 0 6M19 6c3 3 3 9 0 12"/>',
-  soundOff: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>',
-  pause: '<path d="M8 5v14M16 5v14"/>',
-  rise: '<path d="M12 20V5M6 11l6-6 6 6"/>',
-  dive: '<path d="M12 4v15M6 13l6 6 6-6"/>',
-  dash: '<path d="M4 12h12"/><path d="M11 6l6 6-6 6"/><path d="M20 5v14"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
-  wave: '<path d="M2 9c3-3 5-3 8 0s5 3 8 0 3-2 4-1"/><path d="M2 15c3-3 5-3 8 0s5 3 8 0 3-2 4-1"/>',
-  moon: '<path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/>',
-  skull: '<path d="M12 3a8 8 0 0 0-8 8c0 3 1.5 5 4 6v3h8v-3c2.5-1 4-3 4-6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11" r="1.5"/><circle cx="15" cy="11" r="1.5"/><path d="M10 20v-2M14 20v-2"/>',
-  warning: '<path d="M12 3 2 20h20z"/><path d="M12 9v5M12 17h.01"/>',
-  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5H4v2a4 4 0 0 0 4 4M16 5h4v2a4 4 0 0 1-4 4M12 13v4M8 21h8M9 17h6"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
-  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-};
-
-function icon(name, size = 18) {
-  const key = ICON_PATHS[name] ? name : 'eye';
-  const paths = name === 'bite' ? ICON_PATHS.jaw : ICON_PATHS[key];
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-}
-
-// ---------------------------------------------------------------------------
-// Game + player state
-// ---------------------------------------------------------------------------
-
-const game = {
-  state: 'title', // title | playing | paused | lab | dead | victory
-  organs: [],
-  ep: 2,
-  dna: new Set(),
-  kills: 0,
-  elapsed: 0,
-  totalEpEarned: 0,
-  deepest: 0,
-  bossKilled: false,
-  selectedSkill: 'jaws',
-};
-
-const player = {
-  pos: new THREE.Vector3(START_POS.x, START_POS.y, START_POS.z),
-  vel: new THREE.Vector3(),
-  yaw: Math.atan2(-START_POS.x, -START_POS.z),
-  hp: 60,
-  alive: true,
-  model: null,
-  radius: 1,
-  stats: null,
-  biteCd: 0,
-  biteCdMax: 0.52,
-  dashCd: 0,
-  dashCdMax: 2.4,
-  dashT: 0,
-  dashDir: new THREE.Vector3(0, 0, 1),
-  invuln: 0,
-  biteLunge: 0,
-  speedNorm: 0,
-};
-
-const cam = { yaw: player.yaw + Math.PI, pitch: 0.2, dist: 12.5, targetDist: 12.5, shake: 0 };
-
-function deriveStats(organs) {
-  const has = (id) => organs.includes(id);
-  let maxHp = 60;
-  let flatBite = 10;
-  let biteBonus = 0;
-  let speedMult = 1;
-  let dr = 0;
-  let epMult = 1;
-  let reach = 2.0;
-  let bleed = 0;
-  let stun = 0;
-  let shock = 0;
-  let slow = 0;
-  let crit = 0;
-  let thorns = 0;
-  let regen = 0;
-  let killHeal = 0;
-  let dashMult = 1;
-
-  if (has('jaws')) { flatBite += 7; reach += 0.45; }
-  if (has('fangs')) { flatBite += 10; bleed = 5; }
-  if (has('claws')) { flatBite += 8; dr += 0.05; stun = 0.6; }
-  if (has('voltaic')) { flatBite += 6; shock = 0.5; }
-  if (has('fins')) speedMult += 0.14;
-  if (has('torpedo')) { speedMult += 0.24; dashMult *= 0.65; }
-  if (has('tentacles')) { reach += 0.6; slow = 0.4; epMult += 0.15; }
-  if (has('lure')) { epMult += 0.3; crit += 0.1; }
-  if (has('scales')) { maxHp += 30; dr += 0.08; }
-  if (has('carapace')) { dr += 0.3; maxHp += 15; }
-  if (has('spines')) { maxHp += 20; thorns = 12; }
-  if (has('regen')) { maxHp += 15; killHeal = 10; regen = 1.2; }
-  if (has('titan')) { maxHp += 70; biteBonus += 0.3; speedMult += 0.15; }
-  if (has('apex')) { maxHp += 80; biteBonus += 0.4; speedMult += 0.2; dr += 0.15; }
-
-  dr = Math.min(0.8, dr);
-  return {
-    maxHp: Math.round(maxHp),
-    bite: Math.round(flatBite * (1 + biteBonus)),
-    speedMult,
-    dr,
-    epMult,
-    reach,
-    bleed,
-    stun,
-    shock,
-    slow,
-    crit,
-    thorns,
-    regen,
-    killHeal,
-    dashCdMax: 2.4 * dashMult,
-  };
-}
-
-function recomputeStats(healDelta = false) {
-  const oldMax = player.stats ? player.stats.maxHp : 60;
-  player.stats = deriveStats(game.organs);
-  player.dashCdMax = player.stats.dashCdMax;
-  player.biteCdMax = 0.52;
-  if (healDelta) {
-    const delta = Math.max(0, player.stats.maxHp - oldMax);
-    player.hp = Math.min(player.stats.maxHp, player.hp + delta);
-  }
-  player.hp = Math.min(player.hp, player.stats.maxHp);
-}
-
-// ---------------------------------------------------------------------------
-// DOM shortcuts (queried once)
-// ---------------------------------------------------------------------------
-
 const canvas = $('game-canvas');
-const hud = $('hud');
-const titleScreen = $('title-screen');
-const labOverlay = $('lab-overlay');
-const pauseOverlay = $('pause-overlay');
-const endOverlay = $('end-overlay');
-const damageFlash = $('damage-flash');
-const floatLayer = $('float-layer');
-const toastsEl = $('toasts');
-const reticle = $('target-reticle');
-const waypoint = $('waypoint');
-const bossBar = $('boss-bar');
-const zoneBanner = $('zone-banner');
-const radarCanvas = $('radar');
-
-const el = {
-  zoneName: $('zone-name'),
-  zoneSigil: $('zone-sigil'),
-  depthValue: $('depth-value'),
-  depthMarker: $('depth-marker'),
-  missionCount: $('mission-count'),
-  missionText: $('mission-text'),
-  epValue: $('ep-value'),
-  epChip: document.querySelector('.ep-chip'),
-  labButton: $('lab-button'),
-  labButtonIcon: $('lab-button-icon'),
-  labBadge: $('lab-badge'),
-  soundButton: $('sound-button'),
-  pauseButton: $('pause-button'),
-  bossFill: $('boss-fill'),
-  bossStatus: $('boss-status'),
-  zoneBannerTitle: $('zone-banner-title'),
-  zoneBannerKicker: $('zone-banner-kicker'),
-  zoneBannerSub: $('zone-banner-sub'),
-  targetName: $('target-name'),
-  targetTier: $('target-tier'),
-  targetSub: $('target-sub'),
-  targetHpFill: $('target-hp-fill'),
-  wpTitle: $('wp-title'),
-  wpDist: $('wp-dist'),
-  phaseLabel: $('phase-label'),
-  organCount: $('organ-count'),
-  hpFill: $('hp-fill'),
-  hpText: $('hp-text'),
-  hpBar: document.querySelector('.hp-bar'),
-  statDmg: $('stat-dmg'),
-  statSpd: $('stat-spd'),
-  statArm: $('stat-arm'),
-  statEp: $('stat-ep'),
-  actionBite: $('action-bite'),
-  actionDash: $('action-dash'),
-  cdBite: $('cd-bite'),
-  cdDash: $('cd-dash'),
-  radarZone: $('radar-zone'),
-  labEp: $('lab-ep'),
-  labTree: $('lab-tree'),
-  labPreview: $('lab-preview'),
-  previewName: $('preview-name'),
-  nodeDetail: $('node-detail'),
-  labStats: $('lab-stats'),
-  dnaCodex: $('dna-codex'),
-  endShell: $('end-shell'),
-  titleSoundNote: $('title-sound-note'),
+const ctx = canvas.getContext('2d');
+const app = $('app');
+const dom = {
+  hud: $('hud'), title: $('title-screen'), start: $('start-button'), pauseModal: $('pause-modal'), resultModal: $('result-modal'),
+  shift: $('hud-shift'), shiftName: $('hud-shift-name'), served: $('hud-served'), progressFill: $('hud-progress-fill'),
+  combo: $('combo-chip'), comboVal: $('hud-combo'), hearts: $('hud-hearts'), coins: $('hud-coins'), coinsChip: document.querySelector('.coins-chip'),
+  sound: $('sound-button'), pause: $('pause-button'), toasts: $('toasts'),
+  resume: $('resume-button'), restart: $('restart-button'), quit: $('quit-button'),
+  resultKicker: $('result-kicker'), resultTitle: $('result-title'), resultCopy: $('result-copy'), resultStats: $('result-stats'),
+  resultStars: $('result-stars'), resultPrimary: $('result-primary'), resultSecondary: $('result-secondary'),
+  resultCard: document.querySelector('.result-card'),
+  touch: $('touch-controls'), joystick: $('joystick'), knob: $('joystick-knob'), touchAction: $('touch-action'), mobileHelp: $('mobile-help'),
+  modeCards: [...document.querySelectorAll('.mode-card')],
 };
 
-function setText(node, text) {
-  if (node && node.textContent !== text) node.textContent = text;
-}
-
-// ---------------------------------------------------------------------------
-// Lab preview scene (secondary renderer kept inside the Evolution Lab)
-// ---------------------------------------------------------------------------
-
-let labRenderer = null;
-let labScene = null;
-let labCam = null;
-let labModel = null;
-let labPreviewKey = '';
-let labPreviewTime = 0;
-
-function disposeGroup(group) {
-  group.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
-    if (obj.material && !obj.material.userData?.shared) {
-      // Shared voxel materials live in voxel.js and are flagged on first use.
-      if (!obj.material.userData) obj.material.userData = {};
-    }
-  });
-}
-
-function ensureLabRenderer() {
-  if (labRenderer) return;
-  labRenderer = new THREE.WebGLRenderer({ canvas: el.labPreview, alpha: true, antialias: true });
-  labRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-  labRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-  labRenderer.toneMappingExposure = 1.08;
-  labRenderer.outputColorSpace = THREE.SRGBColorSpace;
-  labScene = new THREE.Scene();
-  labCam = new THREE.PerspectiveCamera(32, 2, 0.1, 60);
-  labCam.position.set(3.7, 1.35, 5.6);
-  labCam.lookAt(0, 0.1, -0.15);
-  labScene.add(new THREE.HemisphereLight('#e4fcff', '#163a4a', 2.1));
-  const key = new THREE.DirectionalLight('#ffffff', 2.3);
-  key.position.set(3, 6, 5);
-  labScene.add(key);
-  const rim = new THREE.DirectionalLight('#6fe9ff', 1.5);
-  rim.position.set(-5, 2, -4);
-  labScene.add(rim);
-  const fill = new THREE.PointLight('#ffc857', 6, 14, 2);
-  fill.position.set(1.5, 0.5, 3);
-  labScene.add(fill);
-}
-
-function syncLabPreview() {
-  ensureLabRenderer();
-  const sizeKey = game.organs.join(',');
-  if (labModel && sizeKey === labPreviewKey) return;
-  labPreviewKey = sizeKey;
-  if (labModel) {
-    labScene.remove(labModel.group);
-    disposeGroup(labModel.group);
-  }
-  labModel = buildPlayerModel(game.organs);
-  labModel.group.rotation.y = 0.35;
-  labModel.group.position.y = -0.05;
-  labScene.add(labModel.group);
-}
-
-function resizeLabPreview() {
-  ensureLabRenderer();
-  const w = el.labPreview.clientWidth || 340;
-  const h = el.labPreview.clientHeight || 160;
-  labRenderer.setSize(w, h, false);
-  labCam.aspect = w / h;
-  labCam.updateProjectionMatrix();
-}
-
-function updateLabPreview(dt) {
-  if (!labRenderer || !labModel) return;
-  labPreviewTime += dt;
-  labModel.group.rotation.y = 0.35 + Math.sin(labPreviewTime * 0.55) * 0.55;
-  labModel.animate(labPreviewTime, dt, { speed: 0.4 });
-  labRenderer.render(labScene, labCam);
-}
-
-// ===========================================================================
-// World + fauna
-// ===========================================================================
-
-const world = new World(canvas);
 const audio = new AudioEngine();
 
-const entities = [];
-const respawns = {};
-let entitySeq = 1;
-const effects = [];
-
-const _v1 = new THREE.Vector3();
-const _v2 = new THREE.Vector3();
-const _v3 = new THREE.Vector3();
-const _toP = new THREE.Vector3();
-const _dirP = new THREE.Vector3();
-const _camTarget = new THREE.Vector3();
-const _camFwd = new THREE.Vector3();
-const _camRight = new THREE.Vector3();
-
-const PARTICLE_GEO = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-const RING_GEO = new THREE.RingGeometry(0.82, 1, 36);
-
-const rand = (a, b) => a + Math.random() * (b - a);
-
-function pickSpawn(type, index, fixedPos) {
-  const def = SPECIES[type];
-  if (fixedPos) return fixedPos.clone();
-  if (def.habitat === 'boss') return new THREE.Vector3(BOSS_POS.x, BOSS_POS.y, BOSS_POS.z);
-
-  // Prey gets a few friendly starters right near the player's spawn point.
-  if (def.habitat === 'shelfWater' && def.role === 'prey' && index >= 0 && index < 4) {
-    for (let tries = 0; tries < 30; tries++) {
-      const a = Math.random() * TAU;
-      const d = 6 + Math.random() * 11;
-      const x = START_POS.x + Math.cos(a) * d;
-      const z = START_POS.z + Math.sin(a) * d;
-      const r = Math.hypot(x, z);
-      if (r < 37 || r > 59) continue;
-      const y = clamp(-13 + rand(-5, 5), ZONE_Y.shallows[0], ZONE_Y.shallows[1]);
-      return new THREE.Vector3(x, Math.max(y, floorAt(x, z) + 2.5), z);
-    }
-  }
-
-  if (def.habitat === 'shelfFloor') {
-    for (let tries = 0; tries < 40; tries++) {
-      const a = Math.random() * TAU;
-      const r = 37 + Math.random() * 21;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (Math.hypot(x - START_POS.x, z - START_POS.z) < 18) continue;
-      return new THREE.Vector3(x, floorAt(x, z) + def.radius * 0.5 + 0.65, z);
-    }
-  }
-
-  if (def.habitat === 'shelfWater') {
-    for (let tries = 0; tries < 40; tries++) {
-      const a = Math.random() * TAU;
-      const r = 37 + Math.random() * 21;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (def.role !== 'prey' && Math.hypot(x - START_POS.x, z - START_POS.z) < 22) continue;
-      const y = rand(-23, -4);
-      return new THREE.Vector3(x, Math.max(y, floorAt(x, z) + def.radius + 1.2), z);
-    }
-  }
-
-  // pitWater species live in the deep water column of their home zone.
-  const yr = ZONE_Y[def.zone] || [-30, -8];
-  const a = Math.random() * TAU;
-  const r = 4 + Math.random() * 18;
-  const x = Math.cos(a) * r;
-  const z = Math.sin(a) * r;
-  const y = yr[0] + Math.random() * (yr[1] - yr[0]);
-  return new THREE.Vector3(x, y, z);
-}
-
-function pickWander(e) {
-  const def = e.def;
-  const a = Math.random() * TAU;
-  const rad = 4 + Math.random() * 8;
-  let tx = e.home.x + Math.cos(a) * rad;
-  let tz = e.home.z + Math.sin(a) * rad;
-  let r = Math.hypot(tx, tz);
-  if (def.habitat === 'pitWater' || def.habitat === 'boss') {
-    if (r > 23) { tx *= 23 / r; tz *= 23 / r; }
-  } else {
-    if (r < 36) { tx *= 36 / Math.max(0.01, r); tz *= 36 / Math.max(0.01, r); }
-    if (r > 59) { tx *= 59 / r; tz *= 59 / r; }
-  }
-  const yr = ZONE_Y[def.zone] || [-24, -5];
-  const ty = clamp(e.home.y + (Math.random() * 2 - 1) * 2.5, yr[0], yr[1]);
-  e.wanderTarget.set(tx, ty, tz);
-  e.wanderT = 3 + Math.random() * 4;
-}
-
-function spawnEntity(type, index = -1, fixedPos = null) {
-  const def = SPECIES[type];
-  if (!def) return null;
-  if (type === 'leviathan' && game.bossKilled) return null;
-  const model = buildFaunaModel(type);
-  const pos = pickSpawn(type, index, fixedPos);
-  const e = {
-    id: entitySeq++,
-    type,
-    def,
-    model,
-    group: model.group,
-    pos,
-    home: pos.clone(),
-    vel: new THREE.Vector3(),
-    yaw: Math.random() * TAU,
-    hp: def.hp,
-    maxHp: def.hp,
-    alive: true,
-    windup: 0,
-    attackCd: 0,
-    stunT: 0,
-    slowT: 0,
-    bleedT: 0,
-    bleedDps: 0,
-    bleedTick: 0,
-    auraCd: 0,
-    wanderTarget: new THREE.Vector3(),
-    wanderT: 0,
-    bobSeed: Math.random() * 10,
-    animSpeed: 0.2,
-    // boss-only
-    engaged: false,
-    engagedPrev: false,
-    chargeCd: 5.5,
-    chargeT: 0,
-    chargeHit: false,
-    chargeDir: new THREE.Vector3(0, 0, 1),
-    enraged: false,
-  };
-  model.group.position.copy(pos);
-  model.group.rotation.order = 'YXZ';
-  model.group.rotation.y = e.yaw;
-  world.scene.add(model.group);
-  entities.push(e);
-  pickWander(e);
-  return e;
-}
-
-function spawnAll() {
-  for (const def of Object.values(SPECIES)) {
-    for (let i = 0; i < def.count; i++) {
-      if (def.id === 'leviathan') {
-        spawnEntity(def.id, 0, new THREE.Vector3(BOSS_POS.x, BOSS_POS.y, BOSS_POS.z));
-      } else {
-        spawnEntity(def.id, i);
-      }
-    }
-  }
-}
-
-function clampEntity(e) {
-  const def = e.def;
-  const r = Math.hypot(e.pos.x, e.pos.z);
-  if (def.habitat === 'boss') {
-    clampBoss(e);
-    return;
-  }
-  if (def.habitat === 'shelfWater' || def.habitat === 'shelfFloor') {
-    if (r < 35.5) {
-      const s = 35.5 / Math.max(0.001, r);
-      e.pos.x *= s; e.pos.z *= s;
-    } else if (r > WORLD_RADIUS - 4) {
-      const s = (WORLD_RADIUS - 4) / r;
-      e.pos.x *= s; e.pos.z *= s;
-    }
-    const yr = ZONE_Y[def.zone] || [-25, -3];
-    e.pos.y = clamp(e.pos.y, yr[0], yr[1]);
-    const floor = floorAt(e.pos.x, e.pos.z);
-    if (def.habitat === 'shelfFloor') {
-      e.pos.y = floor + def.radius * 0.5 + 0.65;
-      e.vel.y = 0;
-    } else {
-      e.pos.y = Math.max(e.pos.y, floor + def.radius * 0.6 + 1.0);
-    }
-  } else {
-    // pitWater — stay inside the open shaft
-    const rr = Math.hypot(e.pos.x, e.pos.z);
-    if (rr > 24) {
-      const s = 24 / rr;
-      e.pos.x *= s; e.pos.z *= s;
-    }
-    const yr = ZONE_Y[def.zone] || [-90, -34];
-    e.pos.y = clamp(e.pos.y, yr[0], yr[1]);
-  }
-}
-
-function clampBoss(e) {
-  const r = Math.hypot(e.pos.x, e.pos.z);
-  if (r > 23.5) {
-    const s = 23.5 / r;
-    e.pos.x *= s; e.pos.z *= s;
-  }
-  e.pos.y = clamp(e.pos.y, -114, -95);
-  e.pos.y = Math.max(e.pos.y, floorAt(e.pos.x, e.pos.z) + e.def.radius * 0.6 + 1.0);
-}
-
-function steerVec(e, dx, dy, dz, speed, dt, face = true) {
-  const k = 1 - Math.exp(-3.0 * dt);
-  e.vel.x += (dx * speed - e.vel.x) * k;
-  e.vel.y += (dy * speed - e.vel.y) * k;
-  e.vel.z += (dz * speed - e.vel.z) * k;
-  e.pos.addScaledVector(e.vel, dt);
-  clampEntity(e);
-  if (face) {
-    const hs = Math.hypot(e.vel.x, e.vel.z);
-    if (hs > 0.3) e.yaw = dampAngle(e.yaw, Math.atan2(e.vel.x, e.vel.z), 6.5, dt);
-  }
-}
-
-function wander(e, dt, speedScale = 0.32, face = true) {
-  e.wanderT -= dt;
-  const wt = e.wanderTarget;
-  const wx = wt.x - e.pos.x;
-  const wy = wt.y - e.pos.y;
-  const wz = wt.z - e.pos.z;
-  const wd = Math.hypot(wx, wy, wz);
-  if (e.wanderT <= 0 || wd < 1.2) {
-    pickWander(e);
-    return;
-  }
-  steerVec(e, wx / wd, wy / wd, wz / wd, e.def.speed * speedScale, dt, face);
-}
-
-function fleeFromPlayer(e, speed, dt, dirP) {
-  const wob = Math.sin(worldTime * 1.7 + e.bobSeed);
-  let fx = -dirP.x + wob * 0.45;
-  let fy = -dirP.y * 0.45 + Math.sin(worldTime * 2.1 + e.bobSeed) * 0.2;
-  let fz = -dirP.z + Math.cos(worldTime * 1.3 + e.bobSeed) * 0.45;
-  const len = Math.hypot(fx, fy, fz) || 1;
-  fx /= len; fy /= len; fz /= len;
-  steerVec(e, fx, fy, fz, speed, dt);
-}
-
-function hunterTick(e, dt, dist, dirP, apexOwner) {
-  const def = e.def;
-  const spd = def.speed * (e.slowT > 0 ? 0.6 : 1);
-
-  if (apexOwner && dist < def.detect * 2.4) {
-    e.windup = 0;
-    fleeFromPlayer(e, def.speed * 1.4, dt, dirP);
-    return;
-  }
-
-  if (e.windup > 0) {
-    e.windup -= dt;
-    steerVec(e, dirP.x, dirP.y * 0.4, dirP.z, def.speed * 0.32, dt, false);
-    e.yaw = dampAngle(e.yaw, Math.atan2(dirP.x, dirP.z), 9, dt);
-    if (e.windup <= 0) {
-      e.windup = 0;
-      if (e.alive && player.alive && dist <= def.range + player.radius + 1.6) {
-        damagePlayer(def.damage, e);
-      }
-    }
-    return;
-  }
-
-  const chasing = dist < def.detect && player.alive;
-  if (!chasing) {
-    wander(e, dt, 0.3);
-    return;
-  }
-
-  const stopDist = def.range * 0.82 + player.radius * 0.5;
-  if (dist > stopDist) {
-    steerVec(e, dirP.x, dirP.y * 0.6, dirP.z, spd, dt, false);
-  } else {
-    steerVec(e, 0, 0, 0, 0, dt, false);
-  }
-  e.yaw = dampAngle(e.yaw, Math.atan2(dirP.x, dirP.z), 7.5, dt);
-
-  if (dist <= def.range + player.radius && e.attackCd <= 0) {
-    e.windup = def.windup || 0.32;
-    e.attackCd = def.attackCd || 1.5;
-    if (e.model.playAttack) e.model.playAttack();
-  }
-}
-
-function updateBoss(e, dt, dist, dirP) {
-  const def = e.def;
-  const inAbyss = player.pos.y < -84;
-  const shouldEngage = player.alive && (inAbyss || dist < 34);
-
-  if (!shouldEngage) {
-    e.engaged = false;
-    e.engagedPrev = false;
-    e.windup = 0;
-    e.chargeT = 0;
-    e.chargeCd = 5.5;
-    e.enraged = false;
-    e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.04 * dt);
-    const hx = e.home.x - e.pos.x;
-    const hy = e.home.y - e.pos.y;
-    const hz = e.home.z - e.pos.z;
-    const hd = Math.hypot(hx, hy, hz);
-    if (hd > 2) steerVec(e, hx / hd, hy / hd, hz / hd, def.speed * 0.55, dt);
-    else wander(e, dt, 0.28);
-    clampBoss(e);
-    return;
-  }
-
-  if (!e.engagedPrev) {
-    e.engagedPrev = true;
-    e.engaged = true;
-    e.chargeCd = 5;
-    audio.play('roar');
-    cam.shake = Math.max(cam.shake, 0.55);
-    toast('warn', 'warning', 'THE ABYSS STIRS', 'Dreadmaw Leviathan has noticed you. Devour it to claim the Apex Crown.', 4600);
-  }
-  e.engaged = true;
-
-  if (!e.enraged && e.hp < e.maxHp * 0.4) {
-    e.enraged = true;
-    audio.play('roar');
-    cam.shake = Math.max(cam.shake, 0.6);
-    toast('warn', 'warning', 'LEVIATHAN ENRAGED', 'Its lure burns white-hot. Keep moving and strike between charges.', 4200);
-  }
-
-  const spd = def.speed * (e.enraged ? 1.22 : 1) * (e.slowT > 0 ? 0.75 : 1);
-  e.chargeCd -= dt;
-
-  // Charge state
-  if (e.chargeT > 0) {
-    e.chargeT -= dt;
-    e.vel.copy(e.chargeDir).multiplyScalar(e.enraged ? 27 : 23);
-    e.pos.addScaledVector(e.vel, dt);
-    e.yaw = dampAngle(e.yaw, Math.atan2(e.chargeDir.x, e.chargeDir.z), 9, dt);
-    if (!e.chargeHit && dist < def.radius + player.radius + 1.2) {
-      e.chargeHit = true;
-      const dealt = damagePlayer(16, e);
-      if (dealt > 0) spawnFloat(player.pos, 'RAMMED', 'big');
-    }
-    clampBoss(e);
-    if (e.chargeT <= 0) {
-      e.chargeCd = e.enraged ? 6 : 8.5;
-      e.windup = 0;
-    }
-    return;
-  }
-
-  // Bite windup
-  if (e.windup > 0) {
-    e.windup -= dt;
-    steerVec(e, dirP.x, dirP.y * 0.4, dirP.z, def.speed * 0.35, dt, false);
-    e.yaw = dampAngle(e.yaw, Math.atan2(dirP.x, dirP.z), 8, dt);
-    if (e.windup <= 0) {
-      e.windup = 0;
-      if (player.alive && dist <= def.range + player.radius + 2.2) {
-        damagePlayer(def.damage, e);
-      }
-    }
-    clampBoss(e);
-    return;
-  }
-
-  // Chase + bite
-  const stopDist = def.range * 0.82 + player.radius * 0.5;
-  if (dist > stopDist) steerVec(e, dirP.x, dirP.y * 0.5, dirP.z, spd, dt, false);
-  else steerVec(e, 0, 0, 0, 0, dt, false);
-  e.yaw = dampAngle(e.yaw, Math.atan2(dirP.x, dirP.z), 6.5, dt);
-  clampBoss(e);
-
-  if (dist <= def.range + player.radius && e.attackCd <= 0) {
-    e.windup = def.windup;
-    e.attackCd = def.attackCd;
-    if (e.model.playAttack) e.model.playAttack();
-  }
-
-  if (e.chargeCd <= 0 && dist < 36 && dist > 6.5) {
-    e.chargeCd = 999;
-    e.chargeT = 1.35;
-    e.chargeHit = false;
-    e.chargeDir.copy(dirP);
-    if (e.model.playAttack) e.model.playAttack();
-    audio.play('roar');
-    cam.shake = Math.max(cam.shake, 0.45);
-    spawnFloat(e.pos, 'CHARGE — DODGE!', 'big');
-  }
-}
-
-function updateEntities(dt) {
-  const apexOwner = game.organs.includes('apex');
-  for (const e of entities) {
-    if (!e.alive) continue;
-    const def = e.def;
-    if (e.attackCd > 0) e.attackCd -= dt;
-    if (e.slowT > 0) e.slowT -= dt;
-
-    // Bleed damage over time
-    if (e.bleedT > 0) {
-      e.bleedT -= dt;
-      e.bleedTick += dt;
-      damageEntity(e, e.bleedDps * dt, { armor: false, fx: false });
-      if (e.bleedTick >= 0.6) {
-        e.bleedTick = 0;
-        spawnFloat(e.pos, `${Math.round(e.bleedDps * 0.6)} bleed`, 'dmg');
-      }
-      if (!e.alive) continue;
-    }
-
-    if (e.stunT > 0) {
-      e.stunT -= dt;
-      e.vel.multiplyScalar(Math.exp(-7 * dt));
-      e.pos.addScaledVector(e.vel, dt);
-      clampEntity(e);
-      continue;
-    }
-
-    _toP.set(player.pos.x - e.pos.x, player.pos.y - e.pos.y, player.pos.z - e.pos.z);
-    const dist = _toP.length();
-    if (dist > 0.0001) _dirP.copy(_toP).multiplyScalar(1 / dist);
-    else _dirP.set(0, 0, 1);
-
-    if (def.habitat === 'boss') {
-      updateBoss(e, dt, dist, _dirP);
-      e.animSpeed = clamp(e.vel.length() / def.speed, 0, 1.6);
-      continue;
-    }
-
-    if (def.role === 'prey') {
-      if (dist < def.detect && player.alive) {
-        fleeFromPlayer(e, def.speed * (e.slowT > 0 ? 0.6 : 1) * 1.7, dt, _dirP);
-      } else {
-        wander(e, dt, 0.34);
-      }
-    } else if (def.role === 'drift') {
-      wander(e, dt, 0.45, false);
-      e.auraCd -= dt;
-      if (e.auraCd <= 0 && player.alive && dist < def.range + player.radius) {
-        e.auraCd = 1.15;
-        damagePlayer(def.damage, e);
-      }
-    } else if (def.role === 'predator' || def.role === 'defensive') {
-      hunterTick(e, dt, dist, _dirP, apexOwner);
-    }
-    e.animSpeed = clamp(e.vel.length() / def.speed, 0, 1.65);
-  }
-  // prune dead entries
-  for (let i = entities.length - 1; i >= 0; i--) {
-    if (!entities[i].alive) entities.splice(i, 1);
-  }
-}
-
-function updateRespawns(dt) {
-  for (const type of Object.keys(respawns)) {
-    const list = respawns[type];
-    const def = SPECIES[type];
-    if (!def) { list.length = 0; continue; }
-    for (let i = list.length - 1; i >= 0; i--) {
-      list[i] -= dt;
-      if (list[i] <= 0) {
-        list.splice(i, 1);
-        const alive = entities.reduce((n, e) => n + (e.alive && e.type === type ? 1 : 0), 0);
-        if (alive < def.count) spawnEntity(type, -1);
-      }
-    }
-  }
-}
-
 // ---------------------------------------------------------------------------
-// Combat
+// Game state
 // ---------------------------------------------------------------------------
-
-function damageEntity(e, amount, opts = {}) {
-  if (!e.alive) return 0;
-  const def = e.def;
-  let dmg = amount;
-  if (opts.armor !== false && def.armor) dmg *= 1 - def.armor;
-  dmg = Math.max(0.5, dmg);
-  e.hp -= dmg;
-  if (opts.fx !== false && e.model.playHurt) e.model.playHurt();
-  if (e.hp <= 0) {
-    e.hp = 0;
-    killEntity(e);
-  }
-  return dmg;
-}
-
-function healPlayer(amount) {
-  if (!player.alive) return;
-  const before = player.hp;
-  player.hp = Math.min(player.stats.maxHp, player.hp + amount);
-  if (player.hp - before >= 1) spawnFloat(player.pos, `+${Math.round(player.hp - before)}`, 'heal');
-}
-
-function damagePlayer(amount, source = null) {
-  if (game.state !== 'playing' || !player.alive) return 0;
-  if (player.invuln > 0 || player.dashT > 0) {
-    spawnFloat(player.pos, 'DODGE', 'dodge');
-    return 0;
-  }
-  let dmg = amount * (1 - player.stats.dr);
-  dmg = Math.max(1, Math.round(dmg));
-  player.hp -= dmg;
-  cam.shake = Math.max(cam.shake, 0.42 + Math.min(0.3, dmg / 60));
-  if (player.model.playHurt) player.model.playHurt();
-  audio.play('hurt');
-  flashDamage();
-  spawnFloat(player.pos, `-${dmg}`, 'hurt');
-
-  if (source && source.alive && player.stats.thorns > 0) {
-    const th = damageEntity(source, player.stats.thorns, { armor: false });
-    if (th > 0) spawnFloat(source.pos, `${Math.round(th)} thorns`, 'info');
-  }
-
-  if (player.hp <= 0) {
-    player.hp = 0;
-    onPlayerDeath();
-  }
-  return dmg;
-}
-
-function hitEntity(e) {
-  if (!e.alive) return;
-  const stats = player.stats;
-  const crit = Math.random() < stats.crit;
-  const raw = stats.bite * (crit ? 1.7 : 1);
-  const dealt = damageEntity(e, raw, { armor: true });
-  spawnFloat(e.pos, crit ? `${Math.round(dealt)}!` : `${Math.round(dealt)}`, crit ? 'crit' : 'dmg');
-  audio.play('hit');
-  cam.shake = Math.max(cam.shake, crit ? 0.24 : 0.13);
-  spawnBurst(e.pos, SPECIES_COLORS[e.type] || '#7df5e2', crit ? 10 : 6, 5.5);
-
-  if (!e.alive) return; // already consumed by the killing blow
-
-  if (stats.bleed > 0) {
-    e.bleedT = 3;
-    e.bleedDps = stats.bleed;
-  }
-  if (stats.stun > 0 && !e.def.boss) {
-    e.stunT = Math.max(e.stunT, stats.stun);
-    e.windup = 0;
-  }
-  if (stats.slow > 0) e.slowT = 2.6;
-
-  if (stats.shock > 0) {
-    const arcs = entities
-      .filter((o) => o.alive && o !== e && o.pos.distanceTo(e.pos) <= 9)
-      .sort((a, b) => a.pos.distanceTo(e.pos) - b.pos.distanceTo(e.pos))
-      .slice(0, 2);
-    for (const o of arcs) {
-      const arcRaw = raw * stats.shock;
-      const odealt = damageEntity(o, arcRaw, { armor: true });
-      spawnBolt(e.pos, o.pos);
-      spawnFloat(o.pos, `${Math.round(odealt)} arc`, 'dmg');
-    }
-  }
-}
-
-function killEntity(e) {
-  if (!e.alive) return;
-  e.alive = false;
-  e.hp = 0;
-  const def = e.def;
-  const epGain = Math.max(1, Math.round(def.ep * player.stats.epMult));
-  game.ep += epGain;
-  game.totalEpEarned += epGain;
-  game.kills++;
-  spawnFloat(e.pos, `+${epGain} EP`, 'ep');
-  audio.play('eat');
-  spawnBurst(e.pos, SPECIES_COLORS[e.type] || '#ffd166', def.boss ? 42 : 16, def.boss ? 11 : 7);
-
-  let newDna = null;
-  if (def.dna && !game.dna.has(def.dna)) {
-    game.dna.add(def.dna);
-    newDna = def.dna;
-    audio.play('dna');
-  }
-  if (player.stats.killHeal > 0) healPlayer(player.stats.killHeal);
-
-  world.scene.remove(e.group);
-
-  if (def.boss) {
-    onBossDefeated(e, epGain, newDna);
-  } else {
-    if (newDna) {
-      toast('dna', 'dna', `DNA HARVESTED · ${DNA[newDna].name.toUpperCase()}`, dnaUnlockHint(newDna), 4200);
-    } else {
-      toast('eat', 'jaw', `${def.name.toUpperCase()} DEVOURED`, `+${epGain} EP`, 2600);
-    }
-    if (def.respawn) {
-      const [lo, hi] = def.respawn;
-      (respawns[e.type] || (respawns[e.type] = [])).push(rand(lo, hi));
-    }
-  }
-  refreshProgressUI();
-  pulseEpChip();
-}
-
-function onBossDefeated(e, epGain) {
-  game.bossKilled = true;
-  cam.shake = Math.max(cam.shake, 0.8);
-  spawnFloat(e.pos, 'APEX SEQUENCE', 'big');
-  toast('gold', 'crown', 'DREADMAW DEVOURED', `+${epGain} EP · Leviathan DNA archived. Splice the Apex Crown in the Evolution Lab (E).`, 6000);
-  if (bossBar) bossBar.classList.add('hidden');
-}
-
-function dnaUnlockHint(code) {
-  const names = SKILLS.filter((s) => s.dna === code && !game.organs.includes(s.id)).map((s) => s.name);
-  return names.length ? `Unlocks ${names.join(' & ')} in the Evolution Lab.` : 'Sequence archived in your DNA codex.';
-}
-
-// ===========================================================================
-// Player, camera & effects
-// ===========================================================================
-
-let worldTime = 0;
-let currentZoneId = null;
-let lastBossVisible = false;
-let zoneBannerTimer = null;
-let damageFlashTimer = null;
-
-const keys = new Set();
-const touch = { active: false, x: 0, y: 0, rise: false, dive: false };
-
-function rebuildPlayerModel() {
-  const old = player.model;
-  const next = buildPlayerModel(game.organs);
-  next.group.position.copy(player.pos);
-  next.group.rotation.order = 'YXZ';
-  next.group.rotation.y = player.yaw;
-  if (old) {
-    world.scene.remove(old.group);
-    disposeGroup(old.group);
-  }
-  player.model = next;
-  world.scene.add(next.group);
-  player.radius = next.radius;
-}
-
-function readInput(out) {
-  const fi =
-    (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
-    (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) -
-    touch.y;
-  const ri =
-    (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
-    (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) +
-    touch.x;
-  const vi = (keys.has('Space') || touch.rise ? 1 : 0) - (keys.has('KeyC') || touch.dive ? 1 : 0);
-  let ix = clamp(ri, -1, 1);
-  let iz = clamp(fi, -1, 1);
-  const m = Math.hypot(ix, iz);
-  if (m > 1) { ix /= m; iz /= m; }
-  const cfx = -Math.sin(cam.yaw);
-  const cfz = -Math.cos(cam.yaw);
-  const crx = Math.cos(cam.yaw);
-  const crz = -Math.sin(cam.yaw);
-  out.set(cfx * iz + crx * ix, clamp(vi, -1, 1), cfz * iz + crz * ix);
-  return out;
-}
-
-function updatePlayerMovement(dt) {
-  const move = readInput(_v1);
-  const speed = 11.5 * player.stats.speedMult;
-  const horizontal = Math.hypot(move.x, move.z);
-  const vertical = move.y;
-
-  if (player.dashT > 0) {
-    player.dashT -= dt;
-    player.vel.copy(player.dashDir).multiplyScalar(speed * 2.7);
-    player.pos.addScaledVector(player.vel, dt);
-    const hs = Math.hypot(player.dashDir.x, player.dashDir.z);
-    if (hs > 0.12) player.yaw = dampAngle(player.yaw, Math.atan2(player.dashDir.x, player.dashDir.z), 14, dt);
-    player.speedNorm = 1.6;
-  } else {
-    const k = 1 - Math.exp(-4.8 * dt);
-    player.vel.x += (move.x * speed - player.vel.x) * k;
-    player.vel.y += (vertical * speed * 0.78 - player.vel.y) * (1 - Math.exp(-5.4 * dt));
-    player.vel.z += (move.z * speed - player.vel.z) * k;
-    player.pos.addScaledVector(player.vel, dt);
-    if (horizontal > 0.05) {
-      player.yaw = dampAngle(player.yaw, Math.atan2(move.x, move.z), 9, dt);
-    }
-    if (player.biteLunge > 0) {
-      player.pos.x += Math.sin(player.yaw) * player.biteLunge * 9 * dt;
-      player.pos.z += Math.cos(player.yaw) * player.biteLunge * 9 * dt;
-    }
-    player.speedNorm = clamp(player.vel.length() / speed, 0, 1.6);
-  }
-  player.biteLunge = Math.max(0, player.biteLunge - dt * 5.5);
-
-  // World bounds: horizontal radius, ocean surface, and the sea floor.
-  const r = Math.hypot(player.pos.x, player.pos.z);
-  const maxR = WORLD_RADIUS - 2.5;
-  if (r > maxR) {
-    const s = maxR / r;
-    player.pos.x *= s; player.pos.z *= s;
-    player.vel.x *= 0.4; player.vel.z *= 0.4;
-  }
-  const size = player.model?.size || 1;
-  const floorMin = floorAt(player.pos.x, player.pos.z) + 1.55 * size;
-  if (player.pos.y > -1.25) { player.pos.y = -1.25; if (player.vel.y > 0) player.vel.y = 0; }
-  if (player.pos.y < floorMin) { player.pos.y = floorMin; if (player.vel.y < 0) player.vel.y = 0; }
-
-  const group = player.model.group;
-  group.position.copy(player.pos);
-  group.rotation.y = player.yaw;
-  group.rotation.x = -clamp(Math.atan2(player.vel.y, Math.hypot(player.vel.x, player.vel.z) + 0.1), -0.6, 0.6) * 0.55;
-  group.visible = true;
-}
-
-function triggerDash() {
-  if (game.state !== 'playing' || !player.alive || player.dashCd > 0 || player.dashT > 0) return;
-  const move = readInput(_v2).clone();
-  const h = Math.hypot(move.x, move.z);
-  if (h > 0.1) {
-    move.y *= 0.7;
-    move.normalize();
-  } else {
-    move.set(Math.sin(player.yaw), move.y * 0.7, Math.cos(player.yaw)).normalize();
-  }
-  player.dashDir.copy(move);
-  player.dashT = 0.32;
-  player.dashCd = player.stats.dashCdMax;
-  player.invuln = Math.max(player.invuln, 0.35);
-  audio.play('dash');
-  spawnRing(player.pos, '#7df5e2', 1.4);
-  flashAction('dash');
-  cam.shake = Math.max(cam.shake, 0.14);
-}
-
-function handleBite() {
-  if (game.state !== 'playing' || !player.alive) return;
-  if (player.biteCd > 0) return;
-  player.biteCd = player.biteCdMax;
-  player.biteLunge = 1;
-  if (player.model.playBite) player.model.playBite();
-  audio.play('bite');
-  flashAction('bite');
-
-  const fwd = _v1.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
-  const reach = player.stats.reach + player.radius;
-  let best = null;
-  let bestScore = Infinity;
-  for (const e of entities) {
-    if (!e.alive) continue;
-    _v2.subVectors(e.pos, player.pos);
-    const dist = _v2.length();
-    if (dist > reach + e.def.radius) continue;
-    if (dist > 0.02) {
-      const dot = _v2.dot(fwd) / dist;
-      const close = dist < player.radius + e.def.radius + 0.7;
-      if (dot < (close ? -0.15 : 0.22)) continue;
-    }
-    const score = dist - e.def.radius * 0.6;
-    if (score < bestScore) { bestScore = score; best = e; }
-  }
-  if (best) hitEntity(best);
-}
-
-function updateCamera(dt) {
-  const camera = world.camera;
-  if (game.state === 'title') {
-    const a = worldTime * 0.055 + 0.5;
-    const tx = -43.5;
-    const ty = -12.5;
-    const tz = 15.5;
-    const rad = 18.5;
-    camera.position.set(tx + Math.cos(a) * rad, -8.1 + Math.sin(worldTime * 0.12) * 1.3, tz + Math.sin(a) * rad);
-    camera.lookAt(tx - 1.2, ty + 1.2, tz - 1.5);
-    return;
-  }
-
-  const size = player.model?.size || 1;
-  const target = _camTarget.set(player.pos.x, player.pos.y + 0.85 * size, player.pos.z);
-  cam.dist = damp(cam.dist, cam.targetDist * size, 7, dt);
-  const cp = Math.cos(cam.pitch);
-  const sp = Math.sin(cam.pitch);
-  const ox = Math.sin(cam.yaw) * cp;
-  const oy = sp;
-  const oz = Math.cos(cam.yaw) * cp;
-
-  let d = cam.dist;
-  let px = target.x + ox * d;
-  let py = target.y + oy * d;
-  let pz = target.z + oz * d;
-  for (let i = 0; i < 8; i++) {
-    px = target.x + ox * d;
-    py = target.y + oy * d;
-    pz = target.z + oz * d;
-    const floorY = floorAt(px, pz) + 1.25;
-    if (py >= floorY && py <= 1.9) break;
-    d *= 0.82;
-    if (d < 3.2) {
-      d = 3.2;
-      px = target.x + ox * d; py = target.y + oy * d; pz = target.z + oz * d;
-      py = clamp(py, floorAt(px, pz) + 1.25, 1.9);
-      break;
-    }
-  }
-  py = clamp(py, floorAt(px, pz) + 1.25, 1.9);
-  if (cam.shake > 0.001) {
-    const s = cam.shake * 0.5;
-    px += (Math.random() - 0.5) * s;
-    py += (Math.random() - 0.5) * s;
-    pz += (Math.random() - 0.5) * s;
-  }
-  camera.position.set(px, py, pz);
-  camera.lookAt(target);
-}
-
-function animateEntities(time, dt) {
-  for (const e of entities) {
-    if (!e.alive) continue;
-    const g = e.group;
-    g.rotation.y = e.yaw;
-    const hs = Math.hypot(e.vel.x, e.vel.z);
-    g.rotation.x = -clamp(Math.atan2(e.vel.y, hs + 0.2) * 0.55, -0.55, 0.55);
-    if (e.model.animate) e.model.animate(time, dt, { speed: e.animSpeed });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Effects & floating combat text
-// ---------------------------------------------------------------------------
-
-function spawnBurst(pos, color, count = 10, speed = 6) {
-  const base = new THREE.Color(color);
-  for (let i = 0; i < count; i++) {
-    const c = base.clone();
-    c.offsetHSL((Math.random() - 0.5) * 0.08, 0, (Math.random() - 0.5) * 0.18);
-    const mat = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 1, toneMapped: false });
-    const mesh = new THREE.Mesh(PARTICLE_GEO, mat);
-    mesh.position.copy(pos);
-    mesh.position.x += (Math.random() - 0.5) * 0.6;
-    mesh.position.y += (Math.random() - 0.5) * 0.6;
-    mesh.position.z += (Math.random() - 0.5) * 0.6;
-    const s = 0.5 + Math.random() * 0.9;
-    mesh.scale.setScalar(s);
-    world.scene.add(mesh);
-    const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).normalize();
-    const life = 0.42 + Math.random() * 0.38;
-    effects.push({
-      type: 'particle',
-      mesh,
-      vel: dir.multiplyScalar(speed * (0.45 + Math.random() * 0.8)),
-      life,
-      maxLife: life,
-      baseScale: s,
-      spin: (Math.random() - 0.5) * 10,
-    });
-  }
-}
-
-function spawnBolt(from, to) {
-  const pts = [];
-  const segs = 6;
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    _v1.lerpVectors(from, to, t);
-    if (i > 0 && i < segs) {
-      const j = 0.55;
-      _v1.x += (Math.random() - 0.5) * j;
-      _v1.y += (Math.random() - 0.5) * j;
-      _v1.z += (Math.random() - 0.5) * j;
-    }
-    pts.push(_v1.x, _v1.y, _v1.z);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  const mat = new THREE.LineBasicMaterial({ color: '#9ffcff', transparent: true, opacity: 1, toneMapped: false });
-  const line = new THREE.Line(geo, mat);
-  world.scene.add(line);
-  effects.push({ type: 'bolt', line, life: 0.22, maxLife: 0.22 });
-}
-
-function spawnRing(pos, color = '#ffd166', scale = 1) {
-  const mat = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.85,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    toneMapped: false,
-  });
-  const mesh = new THREE.Mesh(RING_GEO, mat);
-  mesh.position.copy(pos);
-  mesh.scale.setScalar(1.6 * scale);
-  world.scene.add(mesh);
-  effects.push({ type: 'ring', mesh, life: 0.45, maxLife: 0.45, baseScale: 1.6 * scale });
-}
-
-function updateEffects(dt) {
-  for (let i = effects.length - 1; i >= 0; i--) {
-    const f = effects[i];
-    f.life -= dt;
-    if (f.type === 'particle') {
-      f.vel.multiplyScalar(Math.exp(-2.4 * dt));
-      f.mesh.position.addScaledVector(f.vel, dt);
-      f.mesh.rotation.x += f.spin * dt;
-      f.mesh.rotation.y += f.spin * 0.7 * dt;
-      const k = clamp(f.life / f.maxLife, 0, 1);
-      f.mesh.material.opacity = Math.min(1, k * 1.6);
-      f.mesh.scale.setScalar(f.baseScale * (0.4 + 0.6 * k));
-    } else if (f.type === 'bolt') {
-      f.line.material.opacity = clamp(f.life / f.maxLife, 0, 1);
-    } else if (f.type === 'ring') {
-      const t = 1 - clamp(f.life / f.maxLife, 0, 1);
-      f.mesh.scale.setScalar(f.baseScale * (1 + t * 2.2));
-      f.mesh.lookAt(world.camera.position);
-      f.mesh.material.opacity = 0.85 * (1 - t);
-    }
-    if (f.life <= 0) {
-      if (f.type === 'particle') {
-        world.scene.remove(f.mesh);
-        f.mesh.material.dispose();
-      } else if (f.type === 'bolt') {
-        world.scene.remove(f.line);
-        f.line.geometry.dispose();
-        f.line.material.dispose();
-      } else if (f.type === 'ring') {
-        world.scene.remove(f.mesh);
-        f.mesh.material.dispose();
-      }
-      effects.splice(i, 1);
-    }
-  }
-}
-
-function clearEffects() {
-  for (const f of effects) {
-    const obj = f.mesh || f.line;
-    if (obj) world.scene.remove(obj);
-    if (f.type === 'bolt') { obj.geometry.dispose(); obj.material.dispose(); }
-    if (f.type === 'particle' || f.type === 'ring') obj.material.dispose();
-  }
-  effects.length = 0;
-}
-
-function spawnFloat(worldPos, text, cls = '') {
-  if (game.state === 'title' || !worldPos) return;
-  const camera = world.camera;
-  _v3.copy(worldPos).project(camera);
-  if (_v3.z > 1 || _v3.z < -1) return;
-  const x = (_v3.x * 0.5 + 0.5) * window.innerWidth;
-  const y = (-_v3.y * 0.5 + 0.5) * window.innerHeight;
-  const div = document.createElement('div');
-  div.className = `float-text ${cls}`;
-  div.textContent = text;
-  div.style.left = `${x + (Math.random() - 0.5) * 26}px`;
-  div.style.top = `${y + (Math.random() - 0.5) * 16}px`;
-  floatLayer.appendChild(div);
-  window.setTimeout(() => div.remove(), 1000);
-}
-
-function flashDamage() {
-  damageFlash.classList.add('show');
-  window.clearTimeout(damageFlashTimer);
-  damageFlashTimer = window.setTimeout(() => damageFlash.classList.remove('show'), 95);
-}
-
-function pulseEpChip() {
-  if (!el.epChip) return;
-  el.epChip.classList.remove('pulse');
-  void el.epChip.offsetWidth;
-  el.epChip.classList.add('pulse');
-}
-
-function flashAction(which) {
-  const tile = which === 'dash' ? el.actionDash : el.actionBite;
-  if (!tile) return;
-  tile.classList.remove('flash');
-  void tile.offsetWidth;
-  tile.classList.add('flash');
-}
-
-function toast(type, iconName, title, text, duration = 3200) {
-  if (!toastsEl) return;
-  while (toastsEl.children.length >= 4) toastsEl.firstElementChild.remove();
-  const node = document.createElement('div');
-  node.className = `toast ${type || ''}`.trim();
-  node.innerHTML = `<div class="toast-icon">${icon(iconName, 16)}</div><div class="toast-body"><strong>${title}</strong><span>${text}</span></div>`;
-  toastsEl.appendChild(node);
-  window.setTimeout(() => {
-    node.classList.add('out');
-    window.setTimeout(() => node.remove(), 320);
-  }, duration);
-}
-
-function showZoneBanner(zone, kicker = 'ENTERING') {
-  if (!zoneBanner) return;
-  el.zoneBannerKicker.textContent = kicker;
-  el.zoneBannerTitle.textContent = zone.name.toUpperCase();
-  el.zoneBannerSub.textContent = zone.range;
-  zoneBanner.classList.remove('hidden');
-  zoneBanner.classList.remove('show');
-  void zoneBanner.offsetWidth;
-  zoneBanner.classList.add('show');
-  window.clearTimeout(zoneBannerTimer);
-  zoneBannerTimer = window.setTimeout(() => {
-    zoneBanner.classList.add('hidden');
-    zoneBanner.classList.remove('show');
-  }, 3400);
-}
-
-// ===========================================================================
-// HUD, reticle, waypoint & sonar
-// ===========================================================================
-
-let lastAnnouncedZone = 'shallows';
-
-function canSplice(skill) {
-  return (
-    !game.organs.includes(skill.id) &&
-    skill.requires.every((r) => game.organs.includes(r)) &&
-    (!skill.organCount || game.organs.length >= skill.organCount) &&
-    (!skill.dna || game.dna.has(skill.dna)) &&
-    game.ep >= skill.cost
-  );
-}
-
-function getMission() {
-  const count = game.organs.length;
-  const owned = (id) => game.organs.includes(id);
-  const countLabel = `${count} / ${SKILLS.length} ORGANS`;
-  if (owned('apex')) return { count: 'APEX PREDATOR', text: 'You are the apex predator. The ocean is yours — keep hunting for sport.' };
-
-  const remaining = SKILLS.filter((s) => !owned(s.id));
-  const ready = remaining.find(canSplice);
-  if (count === 0) return { count: countLabel, text: 'Open the Evolution Lab (E) and splice your first organ. Your first 2 EP are ready.' };
-  if (ready) return { count: countLabel, text: `Splice ${ready.name} in the Evolution Lab (E).` };
-
-  // Hunt guidance: a gene sequence that is missing for a skill whose prerequisites are met.
-  const dnaTarget = remaining
-    .filter((s) => s.dna && !game.dna.has(s.dna) && s.requires.every(owned) && (!s.organCount || count >= s.organCount))
-    .sort((a, b) => a.tier - b.tier || a.cost - b.cost)[0];
-  if (dnaTarget) {
-    return { count: countLabel, text: `Devour a ${DNA[dnaTarget.dna].name} to harvest ${DNA[dnaTarget.dna].short} DNA for ${dnaTarget.name}.` };
-  }
-
-  const candidates = remaining
-    .filter((s) => s.requires.every(owned))
-    .sort((a, b) => a.tier - b.tier || a.cost - b.cost);
-  for (const s of candidates) {
-    if (s.organCount && count < s.organCount) {
-      return { count: countLabel, text: `Grow to ${s.organCount} organs to unlock ${s.name} (${count}/${s.organCount}).` };
-    }
-    if (s.dna && !game.dna.has(s.dna)) {
-      return { count: countLabel, text: `Devour a ${DNA[s.dna].name} to harvest ${DNA[s.dna].short} DNA for ${s.name}.` };
-    }
-    if (game.ep < s.cost) {
-      return { count: countLabel, text: `Earn ${s.cost - game.ep} more EP, then splice ${s.name} in the Evolution Lab (E).` };
-    }
-  }
-  return { count: countLabel, text: 'Hunt deeper, harvest more DNA, and keep evolving.' };
-}
-
-function updateLabBadge() {
-  if (!el.labBadge) return;
-  const hasReady = SKILLS.some(canSplice);
-  el.labBadge.classList.toggle('hidden', !hasReady);
-}
-
-function refreshProgressUI() {
-  updateLabBadge();
-  if (game.state === 'lab') renderLab();
-}
-
-function updateHUD() {
-  const stats = player.stats;
-  const hpPct = clamp(player.hp / stats.maxHp, 0, 1);
-  const hpWidth = `${(hpPct * 100).toFixed(1)}%`;
-  if (el.hpFill.style.width !== hpWidth) el.hpFill.style.width = hpWidth;
-  el.hpBar.classList.toggle('mid', hpPct <= 0.55 && hpPct > 0.25);
-  el.hpBar.classList.toggle('low', hpPct <= 0.25);
-  setText(el.hpText, `${Math.max(0, Math.ceil(player.hp))} / ${stats.maxHp}`);
-  setText(el.epValue, String(game.ep));
-  setText(el.organCount, `${game.organs.length} ${game.organs.length === 1 ? 'ORGAN' : 'ORGANS'}`);
-  setText(el.phaseLabel, playerPhase(game.organs));
-  setText(el.statDmg, String(stats.bite));
-  setText(el.statSpd, `${Math.round(stats.speedMult * 100)}%`);
-  setText(el.statArm, `${Math.round(stats.dr * 100)}%`);
-  setText(el.statEp, `x${fmtMult(stats.epMult)}`);
-
-  const depth = Math.max(0, -player.pos.y);
-  setText(el.depthValue, String(Math.floor(depth)));
-  const markerPct = depth <= 32 ? (depth / 32) * 33 : depth <= 60 ? 33 + ((depth - 32) / 28) * 33 : 66 + Math.min(1, (depth - 60) / 30) * 34;
-  const left = `${clamp(markerPct, 1.5, 98.5).toFixed(1)}%`;
-  if (el.depthMarker.style.left !== left) el.depthMarker.style.left = left;
-
-  const zone = getZone(depth);
-  if (zone.id !== currentZoneId) {
-    currentZoneId = zone.id;
-    setText(el.zoneName, zone.name);
-    el.zoneSigil.innerHTML = icon(ZONE_ICONS[zone.id] || 'wave', 20);
-    el.zoneSigil.style.setProperty('--zone-color', zone.color);
-  }
-
-  const mission = getMission();
-  setText(el.missionCount, mission.count);
-  setText(el.missionText, mission.text);
-
-  // Cooldown bars
-  const bitePct = player.biteCd > 0 ? clamp(player.biteCd / player.biteCdMax, 0, 1) * 100 : 0;
-  const biteW = `${bitePct.toFixed(0)}%`;
-  if (el.cdBite.style.width !== biteW) el.cdBite.style.width = biteW;
-  el.actionBite.classList.toggle('cooling', player.biteCd > 0);
-  const dashPct = player.dashCd > 0 ? clamp(player.dashCd / player.dashCdMax, 0, 1) * 100 : 0;
-  const dashW = `${dashPct.toFixed(0)}%`;
-  if (el.cdDash.style.width !== dashW) el.cdDash.style.width = dashW;
-  el.actionDash.classList.toggle('cooling', player.dashCd > 0);
-
-  // Boss bar
-  const boss = entities.find((e) => e.alive && e.def.boss);
-  const showBoss = !!boss && (boss.engaged || player.pos.y < -86);
-  if (showBoss) {
-    bossBar.classList.remove('hidden');
-    const bw = `${(clamp(boss.hp / boss.maxHp, 0, 1) * 100).toFixed(1)}%`;
-    if (el.bossFill.style.width !== bw) el.bossFill.style.width = bw;
-    if (boss.enraged) el.bossStatus.textContent = 'ENRAGED — DODGE THE CHARGES';
-  } else if (!lastBossVisible) {
-    bossBar.classList.add('hidden');
-  }
-  if (!showBoss) bossBar.classList.add('hidden');
-  lastBossVisible = showBoss;
-}
-
-function entityScreenRect(e) {
-  const camera = world.camera;
-  _v3.copy(e.pos).project(camera);
-  const x = (_v3.x * 0.5 + 0.5) * window.innerWidth;
-  const y = (-_v3.y * 0.5 + 0.5) * window.innerHeight;
-  _camRight.setFromMatrixColumn(camera.matrixWorld, 0);
-  _v1.copy(e.pos).addScaledVector(_camRight, e.def.radius);
-  _v1.project(camera);
-  const xr = (_v1.x * 0.5 + 0.5) * window.innerWidth;
-  _v1.copy(e.pos);
-  _v1.y += e.def.radius * 1.15;
-  _v1.project(camera);
-  const yu = (-_v1.y * 0.5 + 0.5) * window.innerHeight;
+function makeStations() {
   return {
-    x,
-    y,
-    w: clamp(Math.abs(xr - x) * 2.05, 54, 460),
-    h: clamp(Math.abs(yu - y) * 2.05, 48, 420),
+    grill: { key: 'grill', kind: 'grill', item: 'burger', ...STATION_INFO.burger, ...MENU.burger, state: 'idle', t: 0, readyT: 0, emit: 0 },
+    fryer: { key: 'fryer', kind: 'fryer', item: 'fries', ...STATION_INFO.fries, ...MENU.fries, state: 'idle', t: 0, readyT: 0, emit: 0 },
+    soda: { key: 'soda', kind: 'soda', item: 'soda', ...STATION_INFO.soda, ...MENU.soda, state: 'idle', t: 0, readyT: 0, emit: 0 },
   };
 }
 
-function updateReticle() {
-  const camera = world.camera;
-  camera.getWorldDirection(_camFwd);
-  let best = null;
-  let bestScore = Infinity;
+const game = {
+  state: 'title', mode: 'coop', time: 0, titleT: 0,
+  shiftIdx: 0, served: 0, target: 8, hearts: 3, coins: 0, combo: 0, bestCombo: 0,
+  totalServed: 0, totalCoins: 0, missed: 0, freshCount: 0, shiftBestCombo: 0,
+  customers: [], floats: [], particles: [], stations: makeStations(),
+  spawnTimer: 2, nextId: 1, banner: null, pendingEnd: null, tutorialT: 0,
+  shake: 0, flash: 0, checkpoint: null, result: null, hudDirty: true, prevHearts: 3,
+};
 
-  for (const e of entities) {
-    if (!e.alive) continue;
-    _v2.copy(e.pos).sub(camera.position);
-    const along = _v2.dot(_camFwd);
-    if (along <= 0.5) continue;
-    _v3.copy(e.pos).project(camera);
-    if (_v3.z > 1 || _v3.z < -1) continue;
-    if (Math.abs(_v3.x) > 0.97 || Math.abs(_v3.y) > 0.94) continue;
-    const centerDist = Math.hypot(_v3.x, _v3.y * 0.85);
-    const playerDist = e.pos.distanceTo(player.pos);
-    const proximity = clamp(1 - playerDist / 55, 0, 1);
-    const sizeBonus = Math.min(0.45, e.def.radius * 0.055);
-    const score = centerDist - sizeBonus - proximity * 0.22;
-    if (score < bestScore) { bestScore = score; best = e; }
+function makePlayer(id) {
+  return {
+    id, active: id === 0 || game.mode === 'coop',
+    kind: id === 0 ? 'rex' : 'trike', name: id === 0 ? 'REXY' : 'SPIKE',
+    keyLabel: id === 0 ? 'E' : 'ENTER', accent: id === 0 ? '#7ed957' : '#ffa25c',
+    x: id === 0 ? 500 : 790, y: 500, vx: 0, vy: 0, face: 1, walk: 0, moving: false,
+    items: [], actionCd: 0, squash: 0,
+  };
+}
+const players = [makePlayer(0), makePlayer(1)];
+
+function resetPlayers() {
+  const p1 = makePlayer(0);
+  const p2 = makePlayer(1);
+  if (game.mode === 'solo') { p1.x = 576; }
+  if (isTouch) p1.keyLabel = 'ACT';
+  if (isTouch) p1.keyLabel = 'ACT';
+  Object.assign(players[0], p1);
+  Object.assign(players[1], p2);
+}
+
+const titleStations = makeStations();
+titleStations.grill.state = 'ready';
+titleStations.grill.readyT = 2.2;
+titleStations.fryer.state = 'cooking';
+titleStations.soda.state = 'ready';
+titleStations.soda.readyT = 5;
+
+// ---------------------------------------------------------------------------
+// View / canvas scaling
+// ---------------------------------------------------------------------------
+const view = { w: 0, h: 0, dpr: 1, frame: { x: 0, y: 0, w: 1280, h: 720, scale: 1 }, compactHud: false };
+let isTouch = false;
+
+function detectTouch() {
+  isTouch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints || 0) > 0;
+}
+
+function resize() {
+  const w = Math.max(320, app.clientWidth);
+  const h = Math.max(320, app.clientHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  view.w = w; view.h = h; view.dpr = dpr;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const scale = Math.min(w / W, h / H);
+  const fw = W * scale;
+  const fh = H * scale;
+  view.frame = { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh, scale };
+  const f = view.frame;
+  // In a tall / narrow viewport there is plenty of room above the game band:
+  // float the HUD there so it never covers the order bubbles.
+  const compact = f.w < 660 && f.y > 66;
+  view.compactHud = compact;
+  dom.hud.classList.toggle('compact', compact);
+  dom.hud.style.left = `${compact ? f.x + 6 : f.x}px`;
+  dom.hud.style.top = `${compact ? f.y - 44 : f.y}px`;
+  dom.hud.style.width = `${compact ? f.w - 12 : f.w}px`;
+  dom.hud.style.height = `${compact ? f.h + 44 : f.h}px`;
+  dom.mobileHelp.style.left = `${f.x}px`;
+  dom.mobileHelp.style.top = `${f.y + f.h + 50}px`;
+  dom.mobileHelp.style.width = `${f.w}px`;
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------------
+const HEART_HTML = (full, pop = false) => `<span class="heart ${full ? 'full' : 'empty'}${pop ? ' pop' : ''}"></span>`;
+
+function syncHUD() {
+  game.hudDirty = false;
+  dom.shift.textContent = `${game.shiftIdx + 1}/3`;
+  dom.shiftName.textContent = SHIFTS[game.shiftIdx].name;
+  dom.served.textContent = `${Math.min(game.served, game.target)}/${game.target}`;
+  dom.progressFill.style.width = `${clamp((game.served / game.target) * 100, 0, 100)}%`;
+  if (game.hearts !== game.prevHearts) {
+    const lost = game.hearts < game.prevHearts;
+    dom.hearts.innerHTML = [0, 1, 2].map((i) => HEART_HTML(i < game.hearts, lost && i === game.hearts)).join('');
+    game.prevHearts = game.hearts;
+  } else if (!dom.hearts.children.length) {
+    dom.hearts.innerHTML = [0, 1, 2].map((i) => HEART_HTML(i < game.hearts)).join('');
   }
-
-  if (!best || bestScore > 0.72) {
-    reticle.classList.add('hidden');
-    return;
+  const prevCoins = dom.coins.dataset.value ? Number(dom.coins.dataset.value) : game.coins;
+  dom.coins.dataset.value = String(game.coins);
+  dom.coins.textContent = String(game.coins);
+  if (game.coins > prevCoins) {
+    dom.coinsChip.classList.remove('bump');
+    void dom.coinsChip.offsetWidth;
+    dom.coinsChip.classList.add('bump');
   }
-
-  const rect = entityScreenRect(best);
-  reticle.classList.remove('hidden');
-  reticle.style.setProperty('--x', `${rect.x}px`);
-  reticle.style.setProperty('--y', `${rect.y}px`);
-  reticle.style.setProperty('--w', `${rect.w}px`);
-  reticle.style.setProperty('--h', `${rect.h}px`);
-
-  const def = best.def;
-  const missingDna = def.dna && !game.dna.has(def.dna);
-  const inRange = best.pos.distanceTo(player.pos) <= player.stats.reach + player.radius + def.radius + 0.35;
-  reticle.classList.toggle('gold', !!def.boss || !!missingDna);
-  reticle.classList.toggle('prey', !def.boss && !missingDna && (def.role === 'prey' || def.role === 'drift'));
-  reticle.classList.toggle('danger', !def.boss && !missingDna && !(def.role === 'prey' || def.role === 'drift'));
-  reticle.classList.toggle('in-range', inRange);
-
-  setText(el.targetName, def.name);
-  setText(el.targetTier, def.boss ? 'BOSS' : `TIER ${def.tier}`);
-  setText(el.targetHpFill, '');
-  el.targetHpFill.style.width = `${clamp(best.hp / best.maxHp, 0, 1) * 100}%`;
-
-  let sub = '';
-  let subClass = 'target-sub';
-  if (inRange) {
-    sub = 'IN RANGE · CLICK / F';
-    subClass += ' inrange';
-  } else if (missingDna) {
-    sub = `NEW DNA · ${DNA[def.dna].name.toUpperCase()}`;
-  } else if (def.dna) {
-    sub = 'DNA ARCHIVED';
-    subClass += ' known';
+  if (game.combo >= 2) {
+    dom.combo.classList.remove('hidden');
+    const prev = dom.combo.dataset.value ? Number(dom.combo.dataset.value) : 0;
+    dom.comboVal.textContent = `x${game.combo}`;
+    dom.combo.dataset.value = String(game.combo);
+    if (game.combo !== prev) {
+      dom.combo.classList.remove('pop');
+      void dom.combo.offsetWidth;
+      dom.combo.classList.add('pop');
+    }
   } else {
-    sub = def.role.toUpperCase();
-    subClass += ' known';
+    dom.combo.classList.add('hidden');
+    dom.combo.dataset.value = '0';
   }
-  el.targetSub.className = subClass;
-  setText(el.targetSub, sub);
+  dom.sound.classList.toggle('muted', audio.muted);
+  dom.sound.setAttribute('aria-pressed', String(!audio.muted));
 }
 
-function getWaypointTarget() {
-  const missing = new Set(
-    SKILLS.filter((s) => !game.organs.includes(s.id) && s.dna && !game.dna.has(s.dna)).map((s) => s.dna),
-  );
-  let best = null;
-  let bestD = Infinity;
-  if (missing.size) {
-    for (const e of entities) {
-      if (!e.alive || !e.def.dna || !missing.has(e.def.dna)) continue;
-      const d = e.pos.distanceTo(player.pos);
-      if (d < bestD) { bestD = d; best = e; }
-    }
-  }
-  if (best) return { pos: best.pos, title: `HUNT · ${best.def.name.toUpperCase()}`, dist: bestD };
-  const boss = entities.find((e) => e.alive && e.def.boss);
-  if (boss) return { pos: boss.pos, title: 'DREADMAW LEVIATHAN', dist: boss.pos.distanceTo(player.pos) };
-  return null;
+const toastState = { last: '', time: 0 };
+function addToast(text, type = '') {
+  const now = performance.now();
+  if (text === toastState.last && now - toastState.time < 2500) return;
+  toastState.last = text; toastState.time = now;
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = text;
+  dom.toasts.appendChild(el);
+  while (dom.toasts.children.length > 3) dom.toasts.firstChild.remove();
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350); }, 2600);
 }
-
-function updateWaypoint() {
-  const target = getWaypointTarget();
-  if (!target) { waypoint.classList.add('hidden'); return; }
-  const camera = world.camera;
-  camera.getWorldDirection(_camFwd);
-  _v2.copy(target.pos).sub(camera.position);
-  if (_v2.dot(_camFwd) <= 0.2) { waypoint.classList.add('hidden'); return; }
-  _v3.copy(target.pos).project(camera);
-  if (_v3.z > 1 || _v3.z < -1) { waypoint.classList.add('hidden'); return; }
-  const x = (_v3.x * 0.5 + 0.5) * window.innerWidth;
-  const y = (-_v3.y * 0.5 + 0.5) * window.innerHeight;
-  if (x < 30 || x > window.innerWidth - 30 || y < 30 || y > window.innerHeight - 30) {
-    waypoint.classList.add('hidden');
-    return;
-  }
-  waypoint.classList.remove('hidden');
-  waypoint.style.left = `${x}px`;
-  waypoint.style.top = `${y}px`;
-  setText(el.wpTitle, target.title);
-  setText(el.wpDist, `${Math.max(0, Math.round(target.dist))}m`);
-}
-
-function drawRadar(time) {
-  const ctx = radarCanvas.getContext('2d');
-  if (!ctx) return;
-  const W = radarCanvas.width;
-  const cx = W / 2;
-  const cy = W / 2;
-  const R = W / 2 - 3;
-  const range = 38;
-  const scale = (R - 7) / range;
-  ctx.clearRect(0, 0, W, W);
-
-  // dish backdrop
-  const bg = ctx.createRadialGradient(cx, cy, 4, cx, cy, R);
-  bg.addColorStop(0, 'rgba(12, 58, 70, 0.85)');
-  bg.addColorStop(0.7, 'rgba(4, 26, 38, 0.82)');
-  bg.addColorStop(1, 'rgba(2, 14, 22, 0.9)');
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, TAU);
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.clip();
-
-  // rings + crosshair
-  ctx.strokeStyle = 'rgba(125, 245, 226, 0.16)';
-  ctx.lineWidth = 1;
-  for (const k of [0.33, 0.66, 1]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, (R - 7) * k, 0, TAU);
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy);
-  ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R);
-  ctx.stroke();
-
-  // sweep
-  const sweep = (time * 0.7) % TAU;
-  const grad = ctx.createConicGradient ? ctx.createConicGradient(sweep, cx, cy) : null;
-  if (grad) {
-    grad.addColorStop(0, 'rgba(125, 245, 226, 0.22)');
-    grad.addColorStop(0.12, 'rgba(125, 245, 226, 0)');
-    grad.addColorStop(1, 'rgba(125, 245, 226, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, TAU);
-    ctx.fill();
-  }
-  ctx.strokeStyle = 'rgba(160, 255, 242, 0.35)';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + Math.cos(sweep) * (R - 4), cy + Math.sin(sweep) * (R - 4));
-  ctx.stroke();
-
-  // bearings relative to the camera view
-  const cfx = -Math.sin(cam.yaw);
-  const cfz = -Math.cos(cam.yaw);
-  const crx = Math.cos(cam.yaw);
-  const crz = -Math.sin(cam.yaw);
-
-  for (const e of entities) {
-    if (!e.alive) continue;
-    const rx = e.pos.x - player.pos.x;
-    const rz = e.pos.z - player.pos.z;
-    const rxCam = rx * crx + rz * crz;
-    const rzCam = rx * cfx + rz * cfz;
-    const dx = cx + rxCam * scale;
-    const dy = cy - rzCam * scale;
-    if (Math.hypot(rxCam, rzCam) > range) continue;
-    const role = e.def.role;
-    const missingDna = e.def.dna && !game.dna.has(e.def.dna);
-    let color = '#ff7b66';
-    let radius = 3;
-    if (role === 'prey' || role === 'drift') { color = '#9df7c8'; radius = 2.6; }
-    else if (role === 'defensive') { color = '#ffc857'; radius = 3; }
-    else if (role === 'boss') { color = '#ff9d5c'; radius = 6.5; }
-    else if (missingDna) { color = '#ffd166'; radius = 3.4; }
-    const elev = e.pos.y - player.pos.y;
-    ctx.globalAlpha = clamp(0.95 - Math.max(0, Math.abs(elev) - 10) * 0.025, 0.35, 0.95);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(dx, dy, radius, 0, TAU);
-    ctx.fill();
-    if (role === 'boss' || missingDna) {
-      ctx.strokeStyle = role === 'boss' ? '#ffe0a8' : 'rgba(255, 220, 130, 0.7)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(dx, dy, radius + 3, 0, TAU);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-  ctx.restore();
-
-  // rim
-  ctx.strokeStyle = 'rgba(125, 245, 226, 0.34)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, TAU);
-  ctx.stroke();
-
-  // player arrow at centre (points where the player is facing relative to camera)
-  const pfx = Math.sin(player.yaw);
-  const pfz = Math.cos(player.yaw);
-  const arx = pfx * crx + pfz * crz;
-  const arz = pfx * cfx + pfz * cfz;
-  const ang = Math.atan2(arx, arz);
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(ang);
-  ctx.fillStyle = '#ffd166';
-  ctx.strokeStyle = '#08202b';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(0, -7.5);
-  ctx.lineTo(5.2, 5.5);
-  ctx.lineTo(0, 2.8);
-  ctx.lineTo(-5.2, 5.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-
-  setText(el.radarZone, `RANGE ${range}m`);
-}
-
-// ===========================================================================
-// Evolution Lab UI
-// ===========================================================================
-
-function nodeState(skill) {
-  if (game.organs.includes(skill.id)) return 'owned';
-  const reqsOk = skill.requires.every((r) => game.organs.includes(r));
-  const countOk = !skill.organCount || game.organs.length >= skill.organCount;
-  if (!reqsOk || !countOk) return 'locked';
-  if (skill.dna && !game.dna.has(skill.dna)) return 'dna';
-  if (game.ep < skill.cost) return 'ep';
-  return 'ready';
-}
-
-function nodeSub(skill, state) {
-  if (state === 'owned') return 'Spliced · active';
-  if (state === 'ready') return 'Ready to splice';
-  if (state === 'dna') return `Needs ${DNA[skill.dna].short} DNA`;
-  if (state === 'ep') return `Needs ${skill.cost - game.ep} more EP`;
-  const missingReq = skill.requires.filter((r) => !game.organs.includes(r));
-  if (missingReq.length) return `Requires ${SKILL_MAP[missingReq[0]].name}`;
-  if (skill.organCount && game.organs.length < skill.organCount) return `Requires ${skill.organCount} organs`;
-  return 'Locked';
-}
-
-function renderLabTree() {
-  const scroll = el.labTree.scrollTop;
-  el.labTree.innerHTML = Object.values(BRANCHES)
-    .map((branch) => {
-      const skills = SKILLS.filter((s) => s.branch === branch.id).sort((a, b) => a.tier - b.tier);
-      const ownedCount = skills.filter((s) => game.organs.includes(s.id)).length;
-      const nodes = skills
-        .map((skill) => {
-          const state = nodeState(skill);
-          const selected = game.selectedSkill === skill.id;
-          const cost = state === 'owned' ? '✓' : `◆${skill.cost}`;
-          return `<button class="skill-node is-${state}${selected ? ' selected' : ''}" data-skill="${skill.id}" type="button" aria-pressed="${selected}">
-            <span class="node-icon">${icon(skill.icon, 17)}</span>
-            <span class="node-copy"><b>${skill.name}</b><small>${nodeSub(skill, state)}</small></span>
-            <span class="node-cost">${cost}</span>
-          </button>`;
-        })
-        .join('');
-      return `<div class="skill-branch" style="--bc:${branch.color}">
-        <div class="branch-head">
-          <span class="branch-icon">${icon(branch.icon, 16)}</span>
-          <div class="branch-title"><b>${branch.name}</b><small>${branch.tag}</small></div>
-          <span class="branch-count">${ownedCount}/${skills.length}</span>
-        </div>
-        <div class="branch-nodes">${nodes}</div>
-      </div>`;
-    })
-    .join('');
-  el.labTree.scrollTop = scroll;
-}
-
-function renderLabDetail() {
-  const skill = SKILL_MAP[game.selectedSkill] || SKILLS[0];
-  const branch = BRANCHES[skill.branch];
-  const state = nodeState(skill);
-  const owned = (id) => game.organs.includes(id);
-
-  const chips = [];
-  for (const r of skill.requires) {
-    const ok = owned(r);
-    chips.push(`<span class="req-chip ${ok ? 'is-ok' : 'is-bad'}">${ok ? '✓' : '•'} ${SKILL_MAP[r].name}</span>`);
-  }
-  if (skill.organCount) {
-    const ok = game.organs.length >= skill.organCount;
-    chips.push(`<span class="req-chip ${ok ? 'is-ok' : 'is-bad'}">${ok ? '✓' : '•'} ${skill.organCount} organs (${game.organs.length}/${skill.organCount})</span>`);
-  }
-  if (skill.dna) {
-    const d = DNA[skill.dna];
-    const ok = game.dna.has(skill.dna);
-    chips.push(`<span class="req-chip dna ${ok ? 'is-ok' : 'is-bad'}" style="--dc:${d.color}">${icon(d.icon, 12)} ${d.name} DNA ${ok ? '✓' : '· not harvested'}</span>`);
-  }
-  if (!chips.length) chips.push('<span class="req-chip is-ok">✓ No prerequisites</span>');
-
-  let btnLabel;
-  let btnClass = '';
-  if (state === 'owned') btnLabel = 'SPLICED · ACTIVE IN GENOME';
-  else if (state === 'ready') { btnLabel = `SPLICE INTO GENOME — ◆ ${skill.cost} EP`; btnClass = ' ready'; }
-  else if (state === 'dna') btnLabel = `HARVEST ${DNA[skill.dna].name.toUpperCase()} DNA FIRST`;
-  else if (state === 'ep') btnLabel = `NEED ${skill.cost - game.ep} MORE EP`;
-  else btnLabel = 'REQUIREMENTS NOT MET';
-
-  el.nodeDetail.innerHTML = `
-    <div class="detail-head" style="--bc:${branch.color}">
-      <span class="detail-icon">${icon(skill.icon, 22)}</span>
-      <div class="detail-title">
-        <span class="eyebrow">${branch.name} · TIER ${skill.tier}</span>
-        <h3>${skill.name}</h3>
-      </div>
-      <span class="detail-cost ${state === 'owned' ? 'is-owned' : ''}">${state === 'owned' ? 'ACTIVE' : `◆ ${skill.cost} EP`}</span>
-    </div>
-    <p class="detail-desc">${skill.desc}</p>
-    <ul class="detail-perks">${skill.perks.map((p) => `<li>${icon('arrow', 11)}<span>${p}</span></li>`).join('')}</ul>
-    <div class="detail-reqs">${chips.join('')}</div>
-    <button id="splice-button" class="btn-splice${btnClass}" type="button" data-splice="${skill.id}" ${state === 'ready' ? '' : 'disabled'}>
-      ${state === 'ready' ? icon('dna', 15) : ''}<span>${btnLabel}</span>
-    </button>`;
-}
-
-function renderLabStats() {
-  const s = player.stats;
-  const rows = [
-    ['Max Health', String(s.maxHp)],
-    ['Bite Damage', String(s.bite)],
-    ['Swim Speed', `${Math.round(s.speedMult * 100)}%`],
-    ['Armor', `${Math.round(s.dr * 100)}%`],
-    ['Bite Reach', `${s.reach.toFixed(2)}m`],
-    ['EP Gain', `x${fmtMult(s.epMult)}`],
-    ['Critical Bite', `${Math.round(s.crit * 100)}%`],
-    ['Bleed', s.bleed ? `${s.bleed}/s` : '—'],
-    ['Thorns', s.thorns ? String(s.thorns) : '—'],
-    ['Regen', s.regen ? `${s.regen}/s` : s.killHeal ? `+${s.killHeal} / kill` : '—'],
-  ];
-  el.labStats.innerHTML = rows
-    .map(([label, value]) => `<div class="stat-row"><span>${label}</span><b>${value}</b></div>`)
-    .join('');
-}
-
-function renderLabCodex() {
-  el.dnaCodex.innerHTML = Object.entries(DNA)
-    .map(([code, d]) => {
-      const got = game.dna.has(code);
-      return `<div class="codex-item ${got ? 'is-owned' : 'is-locked'}" style="--dc:${d.color}" title="${got ? d.name : 'Sequence not yet harvested'}">
-        <span class="codex-icon">${icon(d.icon, 13)}</span>
-        <span class="codex-name">${got ? d.short : '???'}</span>
-        <span class="codex-state">${got ? '✓' : '—'}</span>
-      </div>`;
-    })
-    .join('');
-}
-
-function renderLab() {
-  setText(el.labEp, String(game.ep));
-  setText(el.previewName, `${playerPhase(game.organs)} · ${game.organs.length}/${SKILLS.length} ORGANS`);
-  renderLabTree();
-  renderLabDetail();
-  renderLabStats();
-  renderLabCodex();
-  syncLabPreview();
-  if (labOverlay && !labOverlay.classList.contains('hidden')) resizeLabPreview();
-}
-
-function openLab() {
-  if (game.state !== 'playing' || !player.alive) return;
-  game.state = 'lab';
-  keys.clear();
-  resetTouch();
-  audio.play('ui');
-  if (!SKILL_MAP[game.selectedSkill] || game.organs.includes(game.selectedSkill)) {
-    const next = SKILLS.find(canSplice) || SKILLS.find((s) => !game.organs.includes(s.id));
-    if (next) game.selectedSkill = next.id;
-  }
-  labOverlay.classList.remove('hidden');
-  renderLab();
-  requestAnimationFrame(() => { if (game.state === 'lab') resizeLabPreview(); });
-}
-
-function closeLab() {
-  if (game.state !== 'lab') return;
-  labOverlay.classList.add('hidden');
-  game.state = 'playing';
-  audio.play('ui');
-}
-
-function spliceSkill(id) {
-  const skill = SKILL_MAP[id];
-  if (!skill || !canSplice(skill)) {
-    audio.play('error');
-    return false;
-  }
-  game.ep -= skill.cost;
-  game.organs.push(id);
-  recomputeStats(true);
-  rebuildPlayerModel();
-
-  audio.play('unlock');
-  cam.shake = Math.max(cam.shake, 0.25);
-  const color = BRANCHES[skill.branch].color;
-  spawnBurst(player.pos, color, 20, 6.5);
-  spawnRing(player.pos, color, 1.8 * (player.model.size || 1));
-  toast('gold', skill.icon, `${skill.name.toUpperCase()} SPLICED`, skill.perks.slice(0, 3).join(' · '), 3800);
-
-  if (game.selectedSkill === id || game.organs.includes(game.selectedSkill)) {
-    const next = SKILLS.find(canSplice);
-    if (next) game.selectedSkill = next.id;
-  }
-  pulseEpChip();
-  updateLabBadge();
-  renderLab();
-
-  if (id === 'apex') {
-    closeLab();
-    onApexSpliced();
-  }
-  return true;
-}
-
-// ===========================================================================
-// Sound, pause, death/victory & restart
-// ===========================================================================
 
 function updateSoundUI() {
-  if (el.soundButton) {
-    el.soundButton.innerHTML = icon(audio.muted ? 'soundOff' : 'soundOn', 20);
-    el.soundButton.setAttribute('aria-pressed', String(!audio.muted));
-    el.soundButton.setAttribute('aria-label', audio.muted ? 'Enable sound' : 'Mute sound');
-  }
-  if (el.titleSoundNote) el.titleSoundNote.textContent = audio.muted ? 'Sound off' : 'Sound on';
+  dom.sound.classList.toggle('muted', audio.muted);
+  dom.sound.setAttribute('aria-pressed', String(!audio.muted));
 }
 
-function toggleSound() {
+function toggleMute() {
+  audio.init();
   audio.setMuted(!audio.muted);
   updateSoundUI();
-  audio.play('ui');
+  if (!audio.muted) audio.sfx('click');
+}
+
+// ---------------------------------------------------------------------------
+// Flow: title, run, shift, pause, results
+// ---------------------------------------------------------------------------
+function setMode(mode) {
+  if (game.state !== 'title') return;
+  game.mode = mode;
+  dom.modeCards.forEach((card) => {
+    const active = card.dataset.mode === mode;
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-checked', String(active));
+  });
+}
+
+function goTitle() {
+  game.state = 'title';
+  game.titleT = 0;
+  game.pendingEnd = null;
+  game.result = null;
+  game.customers = []; game.floats = []; game.particles = [];
+  dom.hud.classList.add('hidden');
+  dom.pauseModal.classList.add('hidden');
+  dom.resultModal.classList.add('hidden');
+  dom.title.classList.remove('hidden');
+  dom.toasts.innerHTML = '';
+  keys.clear(); resetTouch();
+  updateTouchVisibility();
+  audio.musicEnabled = true;
+}
+
+function startRun(mode) {
+  setMode(mode);
+  if (game.mode !== mode) game.mode = mode;
+  resetPlayers();
+  game.coins = 0; game.totalCoins = 0; game.totalServed = 0; game.bestCombo = 0; game.missed = 0; game.freshCount = 0;
+  dom.coins.dataset.value = '0';
+  beginShift(0);
+  dom.title.classList.add('hidden');
+  dom.pauseModal.classList.add('hidden');
+  dom.resultModal.classList.add('hidden');
+  dom.hud.classList.remove('hidden');
+  game.state = 'playing';
+  keys.clear(); resetTouch(); updateTouchVisibility();
+  audio.init();
+  audio.startMusic();
+  audio.musicEnabled = true;
+  audio.sfx('start');
+  syncHUD();
+}
+
+function beginShift(idx) {
+  const sh = SHIFTS[idx];
+  game.shiftIdx = idx;
+  game.served = 0;
+  game.hearts = 3;
+  game.prevHearts = -1;
+  game.combo = 0;
+  game.shiftBestCombo = 0;
+  game.target = game.mode === 'solo' ? sh.solo : sh.coop;
+  game.shiftTime = 0;
+  game.customers = []; game.floats = []; game.particles = [];
+  game.stations = makeStations();
+  game.spawnTimer = 1.8;
+  game.pendingEnd = null;
+  game.tutorialT = idx === 0 ? 7.5 : 0;
+  game.shake = 0; game.flash = 0;
+  game.banner = { text: `SHIFT ${idx + 1}`, sub: sh.name.toUpperCase(), t: 0, dur: 2.4 };
+  game.checkpoint = {
+    coins: game.coins, totalCoins: game.totalCoins, totalServed: game.totalServed,
+    bestCombo: game.bestCombo, missed: game.missed, freshCount: game.freshCount,
+  };
+  resetPlayers();
+  // first guest is already waiting at the counter
+  spawnCustomer(1, true);
+  game.spawnTimer = 1.6;
+  game.hudDirty = true;
+}
+
+function retryShift() {
+  const cp = game.checkpoint;
+  if (cp) {
+    game.coins = cp.coins; game.totalCoins = cp.totalCoins; game.totalServed = cp.totalServed;
+    game.bestCombo = cp.bestCombo; game.missed = cp.missed; game.freshCount = cp.freshCount;
+  }
+  beginShift(game.shiftIdx);
+  game.state = 'playing';
+  keys.clear(); resetTouch(); updateTouchVisibility();
+  dom.resultModal.classList.add('hidden');
+  audio.musicEnabled = true;
+  syncHUD();
 }
 
 function pauseGame() {
   if (game.state !== 'playing') return;
   game.state = 'paused';
-  keys.clear();
-  resetTouch();
-  pauseOverlay.classList.remove('hidden');
-  audio.play('ui');
+  keys.clear(); resetTouch(); updateTouchVisibility();
+  dom.pauseModal.classList.remove('hidden');
+  audio.musicEnabled = false;
+  audio.sfx('click');
 }
 
 function resumeGame() {
   if (game.state !== 'paused') return;
-  pauseOverlay.classList.add('hidden');
   game.state = 'playing';
-  audio.play('ui');
-  lastFrame = performance.now();
+  dom.pauseModal.classList.add('hidden');
+  keys.clear(); resetTouch(); updateTouchVisibility();
+  audio.musicEnabled = true;
+  audio.sfx('click');
 }
 
-function showEnd(victory) {
-  const dnaCount = game.dna.size;
-  const statTiles = [
-    ['clock', 'TIME AFLOAT', fmtTime(game.elapsed)],
-    ['jaw', 'DEVOURED', String(game.kills)],
-    ['dive', 'DEEPEST DIVE', `${Math.round(game.deepest)}m`],
-    [victory ? 'crown' : 'dna', 'ORGANS SPLICED', `${game.organs.length} / ${SKILLS.length}`],
-  ];
-  el.endShell.className = `end-shell ${victory ? 'victory' : 'defeat'}`;
-  el.endShell.innerHTML = `
-    <div class="end-kicker">${victory ? 'THE OCEAN BENDS TO YOU' : 'THE TIDE CLAIMS ANOTHER'}</div>
-    <div class="end-crest">${icon(victory ? 'crown' : 'skull', 46)}</div>
-    <h2 class="end-title">${victory ? 'APEX <span>ACHIEVED</span>' : 'DEVOURED'}</h2>
-    <p class="end-lead">${
-      victory
-        ? 'The Dreadmaw is gone, the Apex Crown is yours, and every creature in the ocean flees your shadow. You began as prey — now you are the tide itself.'
-        : `You reached ${Math.round(game.deepest)}m and spliced ${game.organs.length} organ${game.organs.length === 1 ? '' : 's'}. Every apex predator starts as prey — learn the reef and rise again.`
-    }</p>
-    <div class="end-stats">
-      ${statTiles.map(([ic, label, value]) => `<div class="end-stat"><span class="end-stat-icon">${icon(ic, 18)}</span><span class="eyebrow">${label}</span><strong>${value}</strong></div>`).join('')}
-    </div>
-    <div class="end-codex-line">DNA CODEX <b>${dnaCount} / ${Object.keys(DNA).length}</b> · EP EARNED <b>${game.totalEpEarned}</b> · PHASE <b>${playerPhase(game.organs)}</b></div>
-    <div class="end-actions">
-      ${victory ? '<button id="end-continue" class="btn-ghost" type="button">Keep Swimming</button>' : ''}
-      <button id="end-restart" class="btn-primary" type="button"><span>${victory ? 'Evolve Again' : 'Hunt Again'}</span><span class="btn-arrow">→</span></button>
-    </div>`;
-  endOverlay.classList.remove('hidden');
-  const continueBtn = $('end-continue');
-  if (continueBtn) continueBtn.addEventListener('click', continueAfterVictory);
-  const restartBtn = $('end-restart');
-  if (restartBtn) {
-    restartBtn.addEventListener('click', () => {
-      endOverlay.classList.add('hidden');
-      resetGame();
-      game.state = 'playing';
-      audio.play('ui');
-      lastFrame = performance.now();
-    });
+function restartShiftFromPause() {
+  dom.pauseModal.classList.add('hidden');
+  retryShift();
+  audio.sfx('start');
+}
+
+function finishShift() {
+  if (game.shiftIdx >= SHIFTS.length - 1) {
+    showResult({ kind: 'victory', stars: clamp(game.hearts, 1, 3) });
+  } else {
+    showResult({ kind: 'shift', stars: clamp(game.hearts, 1, 3), nextShift: game.shiftIdx + 1 });
   }
 }
 
-function onPlayerDeath() {
-  if (!player.alive) return;
-  player.alive = false;
-  game.state = 'dead';
-  keys.clear();
-  resetTouch();
-  audio.play('die');
-  reticle.classList.add('hidden');
-  waypoint.classList.add('hidden');
-  bossBar.classList.add('hidden');
-  showEnd(false);
+function finishFail() {
+  showResult({ kind: 'fail', stars: 0 });
 }
 
-function onApexSpliced() {
-  game.state = 'victory';
-  cam.shake = Math.max(cam.shake, 0.6);
-  spawnRing(player.pos, '#ffd166', 3.2);
-  spawnBurst(player.pos, '#ffd166', 44, 9);
-  audio.play('victory');
-  reticle.classList.add('hidden');
-  waypoint.classList.add('hidden');
-  bossBar.classList.add('hidden');
-  showEnd(true);
-}
-
-function continueAfterVictory() {
-  endOverlay.classList.add('hidden');
-  game.state = 'playing';
-  player.hp = player.stats.maxHp;
-  audio.play('ui');
-  lastFrame = performance.now();
-  toast('gold', 'crown', 'APEX PREDATOR', 'The ocean is yours. Every living creature now flees your shadow — hunt for sport.', 4600);
-}
-
-// ===========================================================================
-// Reset / start & input
-// ===========================================================================
-
-let lastFrame = performance.now();
-const joy = { id: null };
-
-function resetGame() {
-  for (const e of entities) world.scene.remove(e.group);
-  entities.length = 0;
-  for (const k of Object.keys(respawns)) delete respawns[k];
-  clearEffects();
-  toastsEl.innerHTML = '';
-  floatLayer.innerHTML = '';
-
-  game.organs = [];
-  game.ep = 2;
-  game.dna = new Set();
-  game.kills = 0;
-  game.elapsed = 0;
-  game.totalEpEarned = 0;
-  game.deepest = 0;
-  game.bossKilled = false;
-  game.selectedSkill = 'jaws';
-
-  player.pos.set(START_POS.x, START_POS.y, START_POS.z);
-  player.vel.set(0, 0, 0);
-  player.yaw = Math.atan2(-START_POS.x, -START_POS.z);
-  player.alive = true;
-  player.hp = 60;
-  player.biteCd = 0;
-  player.dashCd = 0;
-  player.dashT = 0;
-  player.invuln = 0;
-  player.biteLunge = 0;
-  player.speedNorm = 0;
-  recomputeStats(false);
-  player.hp = player.stats.maxHp;
-  rebuildPlayerModel();
-  player.model.group.visible = true;
-
-  cam.yaw = player.yaw + Math.PI;
-  cam.pitch = 0.2;
-  cam.dist = 12.5;
-  cam.targetDist = 12.5;
-  cam.shake = 0;
-
-  spawnAll();
-
-  labOverlay.classList.add('hidden');
-  pauseOverlay.classList.add('hidden');
-  endOverlay.classList.add('hidden');
-  bossBar.classList.add('hidden');
-  reticle.classList.add('hidden');
-  waypoint.classList.add('hidden');
-  lastBossVisible = false;
-  labPreviewKey = '';
-
-  currentZoneId = null;
-  lastAnnouncedZone = getZone(-player.pos.y).id;
-  updateHUD();
-  updateLabBadge();
-  updateSoundUI();
-  showZoneBanner(getZone(-player.pos.y), 'ENTERING');
-}
-
-function startGame() {
-  if (game.state !== 'title') return;
-  audio.init();
-  audio.play('ui');
-  resetGame();
-  game.state = 'playing';
-  titleScreen.classList.add('hidden');
-  hud.classList.remove('hidden');
-  lastFrame = performance.now();
-  window.setTimeout(() => {
-    if (game.state === 'playing' && game.elapsed < 4) {
-      toast('', 'wave', 'SUNLIT SHALLOWS', 'You are prey here. Devour krill and reef fry, then open the Evolution Lab (E) to splice your first organ.', 5600);
-    }
-  }, 900);
-}
-
-function updatePlaying(dt) {
-  game.elapsed += dt;
-  if (player.biteCd > 0) player.biteCd = Math.max(0, player.biteCd - dt);
-  if (player.dashCd > 0) player.dashCd = Math.max(0, player.dashCd - dt);
-  if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
-  cam.shake = Math.max(0, cam.shake - dt * 2.4);
-  if (player.stats.regen > 0 && player.alive && player.hp < player.stats.maxHp) {
-    player.hp = Math.min(player.stats.maxHp, player.hp + player.stats.regen * dt);
+function showResult(result) {
+  game.state = 'result';
+  game.result = result;
+  keys.clear(); resetTouch(); updateTouchVisibility();
+  const cp = game.checkpoint;
+  const sh = SHIFTS[game.shiftIdx];
+  const shiftCoins = game.coins - cp.coins;
+  const missedShift = game.missed - cp.missed;
+  const freshShift = game.freshCount - cp.freshCount;
+  dom.resultCard.classList.remove('fail', 'victory');
+  let kicker, title, copy, stats, primary, secondary, sfx;
+  const starsRow = (n) => [0, 1, 2].map((i) => `<span class="star ${i < n ? 'lit' : ''}">★</span>`).join('');
+  dom.resultStars.innerHTML = starsRow(result.stars).replace(/class="star"/g, 'class="star"');
+  if (result.kind === 'shift') {
+    kicker = `SHIFT ${game.shiftIdx + 1} COMPLETE`;
+    title = 'ORDER UP!';
+    copy = `${sh.name} is in the books! The dinos are fed and the grill is still humming. Ready for the next rush?`;
+    stats = [
+      ['ORDERS', `${game.served}/${game.target}`, 'good'],
+      ['SHIFT COINS', `+$${shiftCoins}`, ''],
+      ['HEARTS LEFT', `${game.hearts}/3`, ''],
+    ];
+    primary = 'Next Shift'; secondary = 'Back to Title'; sfx = 'complete';
+  } else if (result.kind === 'victory') {
+    kicker = 'GRAND OPENING SMASHED';
+    title = 'DINO-MITE!';
+    copy = 'You turned a tiny drive-thru into the hottest spot in the Cretaceous. The volcano grill is legendary — the herd is fed!';
+    stats = [
+      ['TOTAL ORDERS', String(game.totalServed), 'good'],
+      ['TOTAL COINS', `$${game.totalCoins}`, ''],
+      ['BEST COMBO', `x${game.bestCombo}`, ''],
+    ];
+    primary = 'Play Again'; secondary = 'Back to Title'; sfx = 'win';
+    dom.resultCard.classList.add('victory');
+  } else {
+    kicker = `SHIFT ${game.shiftIdx + 1} FLOPPED`;
+    title = 'EXTINCT!';
+    copy = `${sh.name} got the best of your crew. Shake it off, wipe the grill and open the doors again!`;
+    stats = [
+      ['ORDERS', `${game.served}/${game.target}`, 'bad'],
+      ['SHIFT COINS', `+$${shiftCoins}`, ''],
+      ['WALKOUTS', `x${missedShift}`, 'bad'],
+    ];
+    primary = 'Retry Shift'; secondary = 'Back to Title'; sfx = 'fail';
+    dom.resultCard.classList.add('fail');
   }
+  dom.resultKicker.textContent = kicker;
+  dom.resultTitle.textContent = title;
+  dom.resultCopy.textContent = copy + (freshShift > 0 && result.kind === 'shift' ? ` Fresh bonuses grabbed: ${freshShift}.` : '');
+  dom.resultStats.innerHTML = stats.map(([label, val, cls]) => `<div class="result-stat"><small>${label}</small><b class="${cls}">${val}</b></div>`).join('');
+  dom.resultPrimary.innerHTML = `${primary} <span class="btn-arrow">→</span>`;
+  dom.resultSecondary.textContent = secondary;
+  dom.resultModal.classList.remove('hidden');
+  audio.musicEnabled = result.kind !== 'fail';
+  audio.sfx(sfx);
+}
 
-  updatePlayerMovement(dt);
-  updateEntities(dt);
-  updateRespawns(dt);
+// ---------------------------------------------------------------------------
+// Customers & orders
+// ---------------------------------------------------------------------------
+function pickType() {
+  const r = Math.random();
+  if (r < 0.38) return 'burger';
+  if (r < 0.72) return 'fries';
+  return 'soda';
+}
 
-  const depth = Math.max(0, -player.pos.y);
-  game.deepest = Math.max(game.deepest, depth);
-  const zone = getZone(depth);
-  if (zone.id !== lastAnnouncedZone) {
-    lastAnnouncedZone = zone.id;
-    showZoneBanner(zone);
-    audio.play('zone');
-    if (zone.id !== 'shallows') {
-      toast('gold', ZONE_ICONS[zone.id] || 'wave', zone.name.toUpperCase(), zone.hint, 4400);
+function makeOrder() {
+  const sh = SHIFTS[game.shiftIdx];
+  const [c1, c2] = sh.counts;
+  const r = Math.random();
+  const n = r < c1 ? 1 : r < c1 + c2 ? 2 : 3;
+  const order = [];
+  if (n === 1) {
+    order.push(pickType());
+  } else {
+    const a = pickType();
+    let b = pickType();
+    let guard = 0;
+    while (b === a && guard++ < 8) b = pickType();
+    if (Math.random() < 0.2) b = a;
+    order.push(a, b);
+    if (n === 3) {
+      let c = pickType();
+      guard = 0;
+      while (order.filter((x) => x === c).length >= 2 && guard++ < 12) c = pickType();
+      if (order.filter((x) => x === c).length >= 2) c = ITEM_KEYS.find((k) => order.filter((x) => x === k).length < 2) || c;
+      order.push(c);
     }
   }
+  order.sort((x, y) => ITEM_KEYS.indexOf(x) - ITEM_KEYS.indexOf(y));
+  return order;
 }
 
-function resetTouch() {
-  touch.active = false;
-  touch.x = 0;
-  touch.y = 0;
-  touch.rise = false;
-  touch.dive = false;
-  joy.id = null;
-  const knob = $('joystick-knob');
-  if (knob) knob.style.transform = 'translate(-50%, -50%)';
-  document.querySelectorAll('.touch-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+function pickFreeSlot() {
+  const free = [0, 1, 2, 3].filter((i) => !game.customers.some((c) => c.slot === i));
+  if (!free.length) return -1;
+  return free[Math.floor(Math.random() * free.length)];
 }
 
-function onResize() {
-  const w = window.innerWidth || 1280;
-  const h = window.innerHeight || 720;
-  world.resize(w, h);
-  if (game.state === 'lab') resizeLabPreview();
+function spawnCustomer(slot, instant = false) {
+  const sh = SHIFTS[game.shiftIdx];
+  const usedSpecies = new Set(game.customers.filter((c) => c.state === 'waiting' || c.state === 'entering').map((c) => c.species.id));
+  let speciesPool = CUSTOMER_SPECIES.filter((sp) => !usedSpecies.has(sp.id));
+  if (!speciesPool.length) speciesPool = CUSTOMER_SPECIES;
+  const species = speciesPool[Math.floor(Math.random() * speciesPool.length)];
+  const usedNames = new Set(game.customers.map((c) => c.name));
+  let namePool = species.names.filter((n) => !usedNames.has(n));
+  if (!namePool.length) namePool = species.names;
+  const order = makeOrder();
+  const maxPatience = Math.max(22, 30 + 8 * order.length + rand(0, 6) + sh.patience);
+  const side = slot < 2 ? -1 : 1;
+  const from = side < 0 ? -110 : W + 110;
+  const c = {
+    id: game.nextId++, slot, x: SLOT_X[slot], drawX: instant ? SLOT_X[slot] : from, enterFrom: from,
+    species, name: namePool[Math.floor(Math.random() * namePool.length)],
+    order, done: order.map(() => false), patience: maxPatience, maxPatience,
+    state: instant ? 'waiting' : 'entering', stateT: instant ? 0.5 : 0, seed: Math.random() * 10,
+    pop: instant ? 0.9 : 0, flash: 0, leaveDir: side, leaveFrom: SLOT_X[slot], mood: null,
+  };
+  game.customers.push(c);
+  return c;
 }
 
-function onKeyDown(e) {
-  const code = e.code;
-  if (code === 'Escape') {
-    if (game.state === 'lab') { e.preventDefault(); closeLab(); }
-    else if (game.state === 'paused') { e.preventDefault(); resumeGame(); }
-    else if (game.state === 'playing') { e.preventDefault(); pauseGame(); }
-    return;
-  }
-  if (code === 'KeyP' && !e.repeat) {
-    if (game.state === 'playing') { e.preventDefault(); pauseGame(); }
-    else if (game.state === 'paused') { e.preventDefault(); resumeGame(); }
-    return;
-  }
-  if (code === 'KeyE' && !e.repeat) {
-    if (game.state === 'playing') { e.preventDefault(); openLab(); }
-    return;
-  }
-  if (game.state === 'title' && (code === 'Enter' || code === 'Space') && !e.repeat) {
-    e.preventDefault();
-    startGame();
-    return;
-  }
-  if (game.state !== 'playing') return;
-
-  const handled = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC', 'ShiftLeft', 'ShiftRight', 'KeyF'];
-  if (!handled.includes(code)) return;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
-  keys.add(code);
-  if (e.repeat) return;
-  if (code === 'KeyF') handleBite();
-  else if (code === 'ShiftLeft' || code === 'ShiftRight') triggerDash();
+function addCoins(n) {
+  game.coins += n;
+  game.totalCoins += n;
+  game.hudDirty = true;
 }
 
-function onKeyUp(e) {
-  keys.delete(e.code);
-}
-
-function bindEvents() {
-  $('start-button').addEventListener('click', startGame);
-  el.labButton.addEventListener('click', () => {
-    if (game.state === 'playing') openLab();
-    else if (game.state === 'lab') closeLab();
+function completeCustomer(c) {
+  const frac = clamp(c.patience / c.maxPatience, 0, 1);
+  const tip = 6 + Math.round(10 * frac) + Math.min(12, game.combo * 2);
+  addCoins(tip);
+  game.combo++;
+  game.bestCombo = Math.max(game.bestCombo, game.combo);
+  game.shiftBestCombo = Math.max(game.shiftBestCombo, game.combo);
+  game.served++;
+  game.totalServed++;
+  c.state = 'happy'; c.stateT = 0; c.mood = 'happy'; c.pop = 0;
+  addFloat(c.drawX, 142, `ORDER UP! +$${tip}`, '#ffe27a', 27, 1.3);
+  if (frac > 0.58) addFloat(c.drawX, 176, 'BIG TIP!', '#b9f39b', 19, 1.1);
+  burst(c.drawX, 165, {
+    count: 20, colors: ['#ffd166', '#ff6b4a', '#6ed36e', '#5ec8e5', '#fff6e3', '#ff8ec4'],
+    shape: 'confetti', speed: 230, life: 1.0, gravity: 420, up: 0.5,
   });
-  el.soundButton.addEventListener('click', toggleSound);
-  el.pauseButton.addEventListener('click', () => {
+  burst(c.drawX, 152, { count: 4, colors: ['#ff5b48', '#ff8ec4'], shape: 'heart', speed: 80, life: 0.9, gravity: 30, up: 0.8 });
+  audio.sfx('complete');
+  game.tutorialT = Math.min(game.tutorialT, 0.7);
+  if (game.served >= game.target) {
+    game.pendingEnd = { kind: 'shift', t: 1.65 };
+  }
+  game.hudDirty = true;
+}
+
+function walkout(c) {
+  c.state = 'angry'; c.stateT = 0; c.mood = 'angry'; c.pop = 0;
+  game.hearts = Math.max(0, game.hearts - 1);
+  game.combo = 0;
+  game.missed++;
+  addFloat(c.drawX, 142, 'TOO SLOW!', '#ff8b73', 28, 1.25);
+  burst(c.drawX, 160, { count: 7, colors: ['#ff6b52', '#7a2b2b', '#ffb0a0', '#d9c2a3'], shape: 'puff', speed: 90, life: 0.75, gravity: -45, up: 0.6 });
+  audio.sfx('lost');
+  game.shake = 10;
+  game.flash = 0.6;
+  addToast(`${c.name} got tired of waiting and stormed off!`, 'bad');
+  game.hudDirty = true;
+  if (game.hearts <= 0) {
+    game.pendingEnd = { kind: 'fail', t: 1.45 };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Player interactions
+// ---------------------------------------------------------------------------
+function getPlayerContext(p) {
+  if (p.y <= 392) {
+    let best = null;
+    let bd = Infinity;
+    for (const c of game.customers) {
+      if (c.state !== 'waiting') continue;
+      const d = Math.abs(c.x - p.x);
+      if (d < 130 && d < bd) { best = c; bd = d; }
+    }
+    return best ? { type: 'customer', customer: best } : null;
+  }
+  if (p.y >= 482) {
+    let best = null;
+    let bd = Infinity;
+    for (const st of Object.values(game.stations)) {
+      const d = Math.abs(st.x - p.x);
+      if (d < 140 && d < bd) { best = st; bd = d; }
+    }
+    return best ? { type: 'station', station: best } : null;
+  }
+  return null;
+}
+
+function getPromptInfo(p) {
+  const cx = getPlayerContext(p);
+  if (!cx) return null;
+  if (cx.type === 'customer') {
+    const c = cx.customer;
+    if (!p.items.length) return null;
+    const match = p.items.some((it) => c.order.some((o, i) => !c.done[i] && o === it));
+    return match
+      ? { label: `SERVE ${c.name.toUpperCase()}`, color: p.id === 0 ? '#8ee27a' : '#ffb45c', serve: true }
+      : { label: 'WRONG ITEM!', color: '#ff9d8a', serve: true };
+  }
+  const st = cx.station;
+  if (st.state === 'idle') return { label: `COOK ${MENU[st.item].short}`, color: p.id === 0 ? '#8ee27a' : '#ffb45c' };
+  if (st.state === 'cooking') return { label: 'COOKING…', color: '#d8c4a8' };
+  if (st.state === 'ready') return p.items.length >= 2
+    ? { label: 'HANDS FULL!', color: '#ff9d8a' }
+    : { label: 'PICK UP', color: p.id === 0 ? '#8ee27a' : '#ffb45c' };
+  return { label: 'SCRAP IT', color: '#ff9d8a' };
+}
+
+function tryAction(p) {
+  if (game.state !== 'playing' || game.pendingEnd || !p.active || p.actionCd > 0) return;
+  p.actionCd = 0.2;
+  p.squash = 1;
+  const cx = getPlayerContext(p);
+  if (!cx) return;
+  if (cx.type === 'station') handleStation(p, cx.station);
+  else handleServe(p, cx.customer);
+}
+
+function handleStation(p, st) {
+  if (st.state === 'burnt') {
+    st.state = 'idle'; st.t = 0; st.readyT = 0;
+    audio.sfx('scrap');
+    addFloat(st.x, st.statusY ?? 560, 'SCRAPED!', '#f2e2c8', 20, 0.8);
+    burst(st.x, st.topY ?? 600, { count: 5, colors: ['#5c4a43', '#8b7568'], shape: 'puff', speed: 55, life: 0.6, gravity: -60, up: 0.5 });
+    return;
+  }
+  if (st.state === 'ready') {
+    if (p.items.length >= 2) {
+      audio.sfx('wrong');
+      addFloat(p.x, p.y - 175, 'HANDS FULL!', '#ffb0a0', 20, 0.75);
+      addToast('Hands full! Serve an order to free up your tray.', 'bad');
+      return;
+    }
+    const fresh = st.readyT < 1.15;
+    p.items.push(st.item);
+    st.state = 'idle'; st.t = 0; st.readyT = 0;
+    audio.sfx('pickup');
+    addFloat(st.x, 552, `+ ${MENU[st.item].short}`, '#fff2d6', 22, 0.85);
+    burst(st.x, 585, { count: 5, colors: ['#ffe27a', '#fff6e3', '#ffb84a'], shape: 'star', speed: 85, life: 0.5, gravity: 120 });
+    if (fresh) {
+      addCoins(2);
+      game.freshCount++;
+      audio.sfx('fresh');
+      addFloat(st.x, 596, 'FRESH! +$2', '#b9f39b', 21, 1.05);
+      game.tutorialT = Math.min(game.tutorialT, 0.5);
+    }
+    return;
+  }
+  if (st.state === 'idle') {
+    st.state = 'cooking'; st.t = 0; st.readyT = 0; st.emit = 0;
+    audio.sfx('cook');
+    burst(st.x, 606, { count: 4, colors: ['#ffe9b0', '#ffd166'], shape: 'puff', speed: 55, life: 0.45, gravity: -70, up: 0.5 });
+    game.tutorialT = Math.min(game.tutorialT, 5);
+    return;
+  }
+  // already cooking
+  audio.sfx('click');
+}
+
+function handleServe(p, c) {
+  const idx = c.order.findIndex((it, i) => !c.done[i] && p.items.includes(it));
+  if (idx === -1) {
+    if (!p.items.length) {
+      addFloat(p.x, p.y - 172, 'NEED FOOD!', '#ffd166', 20, 0.8);
+      return;
+    }
+    // wrong item
+    audio.sfx('wrong');
+    c.patience = Math.max(2, c.patience - 1.5);
+    c.pop = 0.9;
+    game.combo = 0;
+    game.hudDirty = true;
+    addFloat(c.drawX, 146, 'NOPE!', '#ff9a85', 26, 0.9);
+    addToast(`${c.name} didn't order ${MENU[p.items[0]].short.toLowerCase()}! Check the order bubble.`, 'bad');
+    burst(c.drawX, 150, { count: 4, colors: ['#ff7a63', '#ffb0a0'], shape: 'puff', speed: 70, life: 0.5, gravity: 0 });
+    game.shake = 4;
+    return;
+  }
+  const kind = c.order[idx];
+  p.items.splice(p.items.indexOf(kind), 1);
+  c.done[idx] = true;
+  c.flash = 0.3;
+  c.pop = 0.8;
+  const price = MENU[kind].price;
+  addCoins(price);
+  addFloat(c.drawX, 146, `+$${price}`, '#ffe27a', 27, 0.95);
+  burst(c.drawX, 170, { count: 6, colors: ['#ffe27a', '#fff6e3', '#ffb84a'], shape: 'star', speed: 120, life: 0.55, gravity: 140 });
+  audio.sfx('serve');
+  if (c.done.every(Boolean)) completeCustomer(c);
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+const keys = new Set();
+
+function handleKeyDown(e) {
+  const c = e.code;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(c)) e.preventDefault();
+  if (e.repeat) return;
+  if (c === 'Escape' || c === 'KeyP') {
     if (game.state === 'playing') pauseGame();
     else if (game.state === 'paused') resumeGame();
-  });
-  $('lab-close').addEventListener('click', closeLab);
-  $('resume-button').addEventListener('click', resumeGame);
-  $('restart-button').addEventListener('click', () => {
-    pauseOverlay.classList.add('hidden');
-    resetGame();
-    game.state = 'playing';
-    audio.play('ui');
-    lastFrame = performance.now();
-  });
+    return;
+  }
+  if (c === 'KeyM') { toggleMute(); return; }
+  if (game.state !== 'playing') return;
+  keys.add(c);
+  if (P1_ACTIONS.includes(c)) tryAction(players[0]);
+  if (game.mode === 'coop' && P2_ACTIONS.includes(c)) tryAction(players[1]);
+}
 
-  el.labTree.addEventListener('click', (ev) => {
-    const btn = ev.target.closest ? ev.target.closest('.skill-node') : null;
-    if (!btn) return;
-    const id = btn.dataset.skill;
-    if (!SKILL_MAP[id]) return;
-    game.selectedSkill = id;
-    audio.play('ui');
-    renderLab();
-  });
-  el.nodeDetail.addEventListener('click', (ev) => {
-    const btn = ev.target.closest ? ev.target.closest('#splice-button') : null;
-    if (!btn || btn.disabled) return;
-    spliceSkill(btn.dataset.splice || game.selectedSkill);
-  });
+window.addEventListener('keydown', handleKeyDown);
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => { keys.clear(); resetTouch(); });
 
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', () => {
-    keys.clear();
-    resetTouch();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.state === 'playing') pauseGame();
-  });
-  window.addEventListener('resize', onResize);
-
-  // ---- Pointer orbit / click-to-bite on the canvas -----------------------
-  let drag = null;
-  canvas.addEventListener('pointerdown', (e) => {
-    if (game.state !== 'playing') return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, button: e.button };
-    try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x;
-    const dy = e.clientY - drag.y;
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
-    if (drag.moved) {
-      cam.yaw -= dx * 0.0055;
-      cam.pitch = clamp(cam.pitch + dy * 0.0045, -0.2, 1.12);
-    }
-  });
-  const endDrag = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    try { canvas.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-    const wasMoved = drag.moved;
-    drag = null;
-    if (!wasMoved && game.state === 'playing') handleBite();
-  };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', (e) => {
-    if (drag && e.pointerId === drag.id) drag = null;
-  });
-  canvas.addEventListener('wheel', (e) => {
-    if (game.state !== 'playing') return;
+const touch = { id: null, vx: 0, vy: 0, active: false };
+function resetTouch() {
+  touch.active = false; touch.id = null; touch.vx = 0; touch.vy = 0;
+  if (dom.knob) dom.knob.style.transform = 'translate(0px, 0px)';
+}
+function updateTouchVisibility() {
+  const show = isTouch && game.state === 'playing';
+  dom.touch.classList.toggle('hidden', !show);
+  dom.mobileHelp.classList.toggle('hidden', !(show && view.compactHud));
+}
+function updateTouchFromEvent(e) {
+  const rect = dom.joystick.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let dx = e.clientX - cx;
+  let dy = e.clientY - cy;
+  const max = rect.width * 0.31;
+  const len = Math.hypot(dx, dy);
+  if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
+  touch.vx = dx / max;
+  touch.vy = dy / max;
+  dom.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+}
+function setupTouch() {
+  dom.joystick.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.012, 7, 21);
-  }, { passive: false });
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  // ---- Touch controls -----------------------------------------------------
-  const joystick = $('joystick');
-  const knob = $('joystick-knob');
-  if (joystick && knob) {
-    const moveJoy = (e) => {
-      const rect = joystick.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      let dx = e.clientX - cx;
-      let dy = e.clientY - cy;
-      const max = rect.width * 0.3;
-      const len = Math.hypot(dx, dy);
-      if (len > max) { dx *= max / len; dy *= max / len; }
-      touch.x = clamp(dx / max, -1, 1);
-      touch.y = clamp(dy / max, -1, 1);
-      touch.active = true;
-      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-    };
-    joystick.addEventListener('pointerdown', (e) => {
-      if (game.state !== 'playing') return;
-      e.preventDefault();
-      joy.id = e.pointerId;
-      try { joystick.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-      moveJoy(e);
-    });
-    joystick.addEventListener('pointermove', (e) => {
-      if (joy.id !== e.pointerId) return;
-      e.preventDefault();
-      moveJoy(e);
-    });
-    const endJoy = (e) => {
-      if (joy.id !== e.pointerId) return;
-      joy.id = null;
-      touch.active = false;
-      touch.x = 0;
-      touch.y = 0;
-      knob.style.transform = 'translate(-50%, -50%)';
-    };
-    joystick.addEventListener('pointerup', endJoy);
-    joystick.addEventListener('pointercancel', endJoy);
-  }
-
-  document.querySelectorAll('.touch-btn').forEach((btn) => {
-    const action = btn.dataset.touch;
-    const release = () => {
-      btn.classList.remove('pressed');
-      if (action === 'rise') touch.rise = false;
-      if (action === 'dive') touch.dive = false;
-    };
-    btn.addEventListener('pointerdown', (e) => {
-      if (game.state !== 'playing') return;
-      e.preventDefault();
-      btn.classList.add('pressed');
-      try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-      if (action === 'rise') touch.rise = true;
-      else if (action === 'dive') touch.dive = true;
-      else if (action === 'dash') triggerDash();
-      else if (action === 'bite') handleBite();
-    });
-    btn.addEventListener('pointerup', release);
-    btn.addEventListener('pointercancel', release);
-    btn.addEventListener('lostpointercapture', release);
+    if (game.state !== 'playing') return;
+    touch.active = true; touch.id = e.pointerId;
+    try { dom.joystick.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    updateTouchFromEvent(e);
+  });
+  dom.joystick.addEventListener('pointermove', (e) => {
+    if (!touch.active || touch.id !== e.pointerId) return;
+    updateTouchFromEvent(e);
+  });
+  const end = (e) => {
+    if (!touch.active || (e.pointerId != null && touch.id !== e.pointerId)) return;
+    resetTouch();
+  };
+  dom.joystick.addEventListener('pointerup', end);
+  dom.joystick.addEventListener('pointercancel', end);
+  dom.joystick.addEventListener('lostpointercapture', end);
+  dom.touchAction.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (game.state !== 'playing') return;
+    dom.touchAction.classList.add('pressed');
+    tryAction(players[0]);
+    setTimeout(() => dom.touchAction.classList.remove('pressed'), 110);
   });
 }
 
-function initStaticUI() {
-  if (el.labButtonIcon) el.labButtonIcon.innerHTML = icon('dna', 18);
-  if (el.pauseButton) el.pauseButton.innerHTML = icon('pause', 20);
-  const actionIcons = [
-    ['action-icon-bite', 'jaw', 18],
-    ['action-icon-dash', 'dash', 18],
-    ['action-icon-rise', 'rise', 18],
-    ['action-icon-dive', 'dive', 18],
-  ];
-  for (const [id, name, size] of actionIcons) {
-    const node = $(id);
-    if (node) node.innerHTML = icon(name, size);
-  }
-  updateSoundUI();
+// ---------------------------------------------------------------------------
+// Update: players, spawner, stations, customers, effects
+// ---------------------------------------------------------------------------
+function readMove(p) {
+  const set = p.id === 0 ? MOVE_KEYS.p1 : MOVE_KEYS.p2;
+  let dx = 0; let dy = 0;
+  if (set.left.some((k) => keys.has(k))) dx -= 1;
+  if (set.right.some((k) => keys.has(k))) dx += 1;
+  if (set.up.some((k) => keys.has(k))) dy -= 1;
+  if (set.down.some((k) => keys.has(k))) dy += 1;
+  if (p.id === 0 && touch.active) { dx += touch.vx; dy += touch.vy; }
+  const len = Math.hypot(dx, dy);
+  if (len > 1) { dx /= len; dy /= len; }
+  return { dx, dy };
 }
 
-// ===========================================================================
-// Main loop & boot
-// ===========================================================================
-
-function frame(now) {
-  requestAnimationFrame(frame);
-  const rawDt = (now - lastFrame) / 1000;
-  lastFrame = now;
-  const dt = clamp(Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0.016, 0.0005, 0.05);
-  const active = game.state === 'playing' || game.state === 'title';
-  const step = active ? dt : 0;
-  if (step > 0) worldTime += step;
-
-  if (game.state === 'playing') updatePlaying(dt);
-
-  updateCamera(step);
-  if (game.state === 'playing' && player.model) {
-    player.model.animate(worldTime, step, { speed: player.speedNorm });
+function updatePlayers(dt) {
+  const canControl = !game.pendingEnd;
+  for (const p of players) {
+    if (!p.active) continue;
+    const { dx, dy } = canControl ? readMove(p) : { dx: 0, dy: 0 };
+    const tx = dx * PLAYER_SPEED;
+    const ty = dy * PLAYER_SPEED;
+    const k = 1 - Math.exp(-15 * dt);
+    p.vx += (tx - p.vx) * k;
+    p.vy += (ty - p.vy) * k;
+    if (Math.hypot(p.vx, p.vy) < 4) { p.vx = 0; p.vy = 0; }
+    p.x = clamp(p.x + p.vx * dt, WALK_BOUNDS.x1, WALK_BOUNDS.x2);
+    p.y = clamp(p.y + p.vy * dt, WALK_BOUNDS.y1, WALK_BOUNDS.y2);
+    p.moving = Math.hypot(p.vx, p.vy) > 28;
+    if (p.moving) p.walk += dt * 10.5 * clamp(Math.hypot(p.vx, p.vy) / PLAYER_SPEED, 0.35, 1);
+    if (dx > 0.18) p.face = 1;
+    else if (dx < -0.18) p.face = -1;
+    p.actionCd = Math.max(0, p.actionCd - dt);
+    p.squash += (0 - p.squash) * (1 - Math.exp(-12 * dt));
   }
-  animateEntities(worldTime, step);
-  updateEffects(step);
+}
 
-  const envDepth = game.state === 'title' ? 12 : Math.max(0, -player.pos.y);
-  world.updateAmbient(worldTime, step, world.camera, envDepth);
-  world.updateEnvironment(envDepth, worldTime, world.camera);
-  world.render();
-
-  if (game.state === 'playing') {
-    updateHUD();
-    updateReticle();
-    updateWaypoint();
-    drawRadar(worldTime);
+function updateSpawner(dt) {
+  if (game.pendingEnd) return;
+  game.spawnTimer -= dt;
+  if (game.spawnTimer > 0) return;
+  const active = game.customers.filter((c) => c.state === 'entering' || c.state === 'waiting').length;
+  if (active < SHIFTS[game.shiftIdx].maxActive) {
+    const slot = pickFreeSlot();
+    if (slot >= 0) {
+      const c = spawnCustomer(slot, false);
+      const [a, b] = SHIFTS[game.shiftIdx].spawn;
+      game.spawnTimer = rand(a, b);
+      if (game.customers.length === 2 && game.served === 0) {
+        addToast(`New customer: ${c.name} wants ${c.order.map((it) => MENU[it].name).join(' + ')}`, '');
+      }
+    } else {
+      game.spawnTimer = 0.55;
+    }
   } else {
-    reticle.classList.add('hidden');
-    waypoint.classList.add('hidden');
-    if (game.state !== 'paused') bossBar.classList.add('hidden');
+    game.spawnTimer = 0.3;
   }
-  if (game.state === 'lab') updateLabPreview(dt);
 }
 
-function boot() {
-  initStaticUI();
-  bindEvents();
-  onResize();
+function addParticle(x, y, opts = {}) {
+  const {
+    vx = 0, vy = 0, gravity = 0, life = 0.7, size = 6, color = '#ffe27a', shape = 'star', vr = 0, rot = 0, fade = true, drag = 0,
+  } = opts;
+  game.particles.push({ x, y, vx, vy, gravity, life: 0, dur: life, size, color, shape, vr, rot, fade, drag });
+}
 
-  recomputeStats(false);
-  player.hp = player.stats.maxHp;
-  rebuildPlayerModel();
-  player.model.group.visible = false;
-  player.radius = player.model.radius;
+function burst(x, y, opts = {}) {
+  const { count = 10, colors = ['#ffd166'], shape = 'star', speed = 160, life = 0.8, gravity = 260, up = 0, spread = TAU } = opts;
+  for (let i = 0; i < count; i++) {
+    const angle = up > 0 ? -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.6 : Math.random() * spread;
+    const sp = speed * (0.35 + Math.random() * 0.85);
+    game.particles.push({
+      x: x + rand(-8, 8), y: y + rand(-6, 6),
+      vx: Math.cos(angle) * sp, vy: Math.sin(angle) * sp - (up > 0 ? 0 : Math.random() * 40),
+      gravity, life: 0, dur: life * (0.7 + Math.random() * 0.6),
+      size: shape === 'confetti' ? rand(6, 11) : shape === 'puff' ? rand(6, 11) : shape === 'heart' ? rand(7, 10) : rand(6, 11),
+      color: colors[Math.floor(Math.random() * colors.length)], shape,
+      rot: Math.random() * TAU, vr: rand(-7, 7), fade: true, drag: 0.8,
+    });
+  }
+}
 
-  spawnAll();
-  currentZoneId = null;
-  updateHUD();
-  updateLabBadge();
-  updateSoundUI();
-  labPreviewKey = '';
-  lastFrame = performance.now();
+function addFloat(x, y, text, color = '#fff6e3', size = 24, dur = 1.05) {
+  game.floats.push({ x: clamp(x, 80, W - 80), y, text, color, size, life: 0, dur });
+}
+
+function updateStations(dt) {
+  for (const st of Object.values(game.stations)) {
+    if (st.state === 'cooking') {
+      st.t += dt;
+      if (st.t >= st.cook) {
+        st.state = 'ready'; st.t = st.cook; st.readyT = 0;
+        audio.sfx('ready');
+        addFloat(st.x, 540, 'READY!', '#ffe27a', 22, 0.8);
+        burst(st.x, 585, { count: 6, colors: ['#ffe27a', '#fff6e3'], shape: 'star', speed: 95, life: 0.55, gravity: 90 });
+      }
+    } else if (st.state === 'ready') {
+      st.readyT += dt;
+      if (st.readyT >= st.window) {
+        st.state = 'burnt';
+        audio.sfx('burn');
+        addFloat(st.x, 538, 'BURNT!', '#ff8b73', 24, 1.0);
+        burst(st.x, 590, { count: 7, colors: ['#4a3a36', '#6a554c', '#33231f'], shape: 'puff', speed: 70, life: 0.9, gravity: -55, up: 0.6 });
+        game.shake = Math.max(game.shake, 4);
+      }
+    }
+    if (st.state === 'cooking' || st.state === 'burnt') {
+      st.emit -= dt;
+      if (st.emit <= 0) {
+        st.emit = st.state === 'cooking' ? 0.13 : 0.24;
+        if (st.state === 'cooking') {
+          addParticle(st.x + rand(-26, 26), 598 + rand(-8, 8), {
+            vx: rand(-10, 10), vy: rand(-34, -18), gravity: -12, life: rand(0.4, 0.7), size: rand(3, 5.5),
+            color: '#fff2cf', shape: 'puff', drag: 0.4,
+          });
+        } else {
+          addParticle(st.x + rand(-18, 18), 592 + rand(-6, 6), {
+            vx: rand(-14, 14), vy: rand(-42, -22), gravity: -10, life: rand(0.7, 1.1), size: rand(7, 12),
+            color: Math.random() < 0.5 ? '#5a4740' : '#7a665d', shape: 'puff', drag: 0.3,
+          });
+        }
+      }
+    }
+  }
+}
+
+function updateCustomers(dt, frozen) {
+  const remove = [];
+  for (const c of game.customers) {
+    c.stateT += dt;
+    c.pop = Math.max(0, c.pop - dt * 2.6);
+    c.flash = Math.max(0, c.flash - dt);
+    if (c.state === 'entering') {
+      const k = clamp(c.stateT / 0.62, 0, 1);
+      c.drawX = lerp(c.enterFrom, c.x, easeOutBack(k));
+      if (k >= 1) {
+        c.drawX = c.x; c.state = 'waiting'; c.stateT = 0; c.pop = 0.9;
+        audio.sfx('click');
+      }
+    } else if (c.state === 'waiting') {
+      c.drawX = c.x;
+      if (!frozen && !game.pendingEnd) {
+        c.patience -= dt;
+        if (c.patience <= 0) {
+          c.patience = 0;
+          walkout(c);
+        }
+      }
+    } else if (c.state === 'happy') {
+      c.drawX = c.x;
+      if (c.stateT > 1.05) { c.state = 'leaving'; c.stateT = 0; c.leaveFrom = c.x; }
+    } else if (c.state === 'angry') {
+      c.drawX = c.x;
+      if (c.stateT > 0.95) { c.state = 'leaving'; c.stateT = 0; c.leaveFrom = c.x; }
+    } else if (c.state === 'leaving') {
+      const k = clamp(c.stateT / 0.7, 0, 1);
+      c.drawX = c.leaveFrom + c.leaveDir * 400 * k * k;
+      if (k >= 1) remove.push(c);
+    }
+  }
+  if (remove.length) game.customers = game.customers.filter((c) => !remove.includes(c));
+}
+
+function updateEffects(dt) {
+  for (const p of game.particles) {
+    p.life += dt;
+    p.vy += p.gravity * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.drag) { const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy *= d; }
+    p.rot += p.vr * dt;
+  }
+  game.particles = game.particles.filter((p) => p.life < p.dur);
+  for (const f of game.floats) {
+    f.life += dt;
+    f.y -= dt * 42;
+  }
+  game.floats = game.floats.filter((f) => f.life < f.dur);
+}
+
+function update(dt) {
+  game.time += dt;
+  if (game.state === 'title') { game.titleT += dt; return; }
+  if (game.state !== 'playing') return;
+  game.shiftTime += dt;
+  if (game.banner) {
+    game.banner.t += dt;
+    if (game.banner.t >= game.banner.dur) game.banner = null;
+  }
+  if (game.tutorialT > 0) game.tutorialT = Math.max(0, game.tutorialT - dt);
+  game.shake = Math.max(0, game.shake - dt * 32);
+  game.flash = Math.max(0, game.flash - dt * 1.7);
+  updatePlayers(dt);
+  if (!game.pendingEnd) {
+    updateSpawner(dt);
+    updateCustomers(dt, false);
+    updateStations(dt);
+  } else {
+    updateCustomers(dt, true);
+  }
+  updateEffects(dt);
+  if (game.pendingEnd) {
+    game.pendingEnd.t -= dt;
+    if (game.pendingEnd.t <= 0) {
+      const kind = game.pendingEnd.kind;
+      game.pendingEnd = null;
+      if (kind === 'fail') finishFail();
+      else finishShift();
+    }
+  }
+  if (game.hudDirty) syncHUD();
+}
+
+// ---------------------------------------------------------------------------
+// Drawing helpers
+// ---------------------------------------------------------------------------
+function drawEffects(c) {
+  for (const p of game.particles) {
+    const k = p.life / p.dur;
+    const alpha = p.fade ? clamp(1 - k * k, 0, 1) : 1;
+    c.save();
+    c.globalAlpha = alpha;
+    c.translate(p.x, p.y);
+    c.rotate(p.rot);
+    if (p.shape === 'star') {
+      c.beginPath();
+      const s = p.size * (0.7 + 0.3 * Math.sin(p.life * 20));
+      c.moveTo(0, -s);
+      c.quadraticCurveTo(0, 0, s, 0);
+      c.quadraticCurveTo(0, 0, 0, s);
+      c.quadraticCurveTo(0, 0, -s, 0);
+      c.quadraticCurveTo(0, 0, 0, -s);
+      c.closePath();
+      c.fillStyle = p.color;
+      c.fill();
+    } else if (p.shape === 'confetti') {
+      rr(c, -p.size / 2, -p.size / 3, p.size, p.size * 0.66, 2.5);
+      c.fillStyle = p.color;
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = 'rgba(43,26,19,0.55)';
+      c.stroke();
+    } else if (p.shape === 'heart') {
+      drawHeart(c, 0, 0, p.size * 0.52, p.color, 2.5);
+    } else if (p.shape === 'coin') {
+      c.beginPath(); c.arc(0, 0, p.size, 0, TAU); fillStroke(c, '#ffd23f', 2.5);
+    } else {
+      c.beginPath();
+      c.arc(0, 0, p.size, 0, TAU);
+      c.fillStyle = p.color;
+      c.fill();
+    }
+    c.restore();
+  }
+  for (const f of game.floats) {
+    const k = clamp(f.life / f.dur, 0, 1);
+    const alpha = k < 0.7 ? 1 : clamp((1 - k) / 0.3, 0, 1);
+    const pop = 1 + 0.32 * Math.max(0, 1 - f.life / 0.14);
+    c.save();
+    c.globalAlpha = alpha;
+    c.translate(f.x, f.y);
+    c.scale(pop, pop);
+    outlinedText(c, f.text, 0, 0, { size: f.size, fill: f.color, stroke: INK, lw: 6 });
+    c.restore();
+  }
+}
+
+function drawCoachHint() {
+  const alpha = clamp(game.tutorialT / 1.2, 0, 1);
+  if (alpha <= 0.01) return;
+  const txt = isTouch
+    ? 'Joystick to move  ·  ACT to cook, grab & serve  —  match the order bubbles!'
+    : game.mode === 'coop'
+      ? 'P1: WASD + E / Space     ·     P2: Arrows + Enter     —     Cook at a station, carry 2 items, serve matching orders!'
+      : 'WASD to move  ·  E / Space to cook & serve  —  Carry up to 2 items and match the order bubbles!';
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = "800 16px 'Outfit Variable', 'Outfit', sans-serif";
+  const tw = ctx.measureText(txt).width;
+  const w = Math.min(1180, tw + 52);
+  const x = 640 - w / 2;
+  rr(ctx, x, 303, w, 34, 17);
+  fillStroke(ctx, 'rgba(43, 26, 19, 0.86)', 3.5, '#ffe3a8');
+  ctx.fillStyle = '#fff2d9';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, 640, 320, w - 36);
+  ctx.restore();
+}
+
+function drawBanner() {
+  const b = game.banner;
+  if (!b) return;
+  let a = 1;
+  if (b.t < 0.25) a = b.t / 0.25;
+  else if (b.t > b.dur - 0.45) a = clamp((b.dur - b.t) / 0.45, 0, 1);
+  if (a > 0) Art.drawShiftBanner(ctx, b.text, b.sub, a, b.t);
+}
+
+const titleCustomers = [
+  {
+    drawX: 797, x: 797, state: 'waiting', stateT: 0, order: ['burger', 'soda'], done: [false, true],
+    patience: 0.72, maxPatience: 1, species: CUSTOMER_SPECIES[1], seed: 1.2, pop: 0, flash: 0, mood: null, leaveDir: 1,
+  },
+  {
+    drawX: 1110, x: 1110, state: 'waiting', stateT: 0, order: ['fries', 'burger', 'soda'], done: [true, false, false],
+    patience: 0.44, maxPatience: 1, species: CUSTOMER_SPECIES[3], seed: 4.1, pop: 0, flash: 0, mood: null, leaveDir: 1,
+  },
+];
+
+function drawTitleScene(t) {
+  Art.drawBackdrop(ctx, t);
+  Art.drawFloor(ctx);
+  for (const c of titleCustomers) Art.drawCustomer(ctx, c, t);
+  Art.drawCounter(ctx);
+  for (const c of titleCustomers) Art.drawCustomerBubble(ctx, c, t);
+
+  // staged cooking stations (grill is hidden behind the title panel, soda + fryer peek out)
+  titleStations.fryer.t = (t * 0.9) % titleStations.fryer.cook;
+  Art.drawStation(ctx, 'grill', titleStations.grill, t);
+  Art.drawStation(ctx, 'fryer', titleStations.fryer, t);
+  Art.drawStation(ctx, 'soda', titleStations.soda, t);
+
+  // dancing mascot chefs
+  Art.drawPlayerDino(ctx, {
+    x: 752 + Math.sin(t * 1.4) * 5, y: 528, kind: 'rex', face: 1, walk: 0, moving: false,
+    items: ['burger'], squash: 0, time: t * 1.1, id: 0, active: true,
+  });
+  Art.drawPlayerDino(ctx, {
+    x: 902 + Math.sin(t * 1.4 + 1.7) * 5, y: 522, kind: 'trike', face: -1, walk: 0, moving: false,
+    items: ['soda'], squash: 0, time: t * 1.1, id: 1, active: true,
+  });
+
+  // gentle golden sparkles
+  for (let i = 0; i < 7; i++) {
+    const px = 700 + ((i * 137 + t * 16) % 540);
+    const py = 330 + Math.sin(t * 1.3 + i * 2) * 30 + (i % 3) * 55;
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(t * 2.4 + i);
+    ctx.fillStyle = '#fff3c0';
+    ctx.beginPath();
+    ctx.arc(px, py, 3 + (i % 2) * 1.5, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  // soft vignette on the scene
+  const vg = ctx.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 760);
+  vg.addColorStop(0, 'rgba(20, 10, 6, 0)');
+  vg.addColorStop(1, 'rgba(20, 10, 6, 0.38)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawGameScene(t) {
+  Art.drawBackdrop(ctx, t);
+  Art.drawFloor(ctx);
+
+  const activePlayers = players.filter((p) => p.active).sort((a, b) => a.y - b.y);
+  const prompts = new Map();
+  if (game.state === 'playing' && !game.pendingEnd) {
+    for (const p of activePlayers) {
+      const info = getPromptInfo(p);
+      if (info) prompts.set(p, info);
+    }
+  }
+  if (game.tutorialT > 0 && game.state === 'playing' && !game.banner && !view.compactHud && prompts.size === 0) drawCoachHint();
+
+  const sortedCustomers = [...game.customers].sort((a, b) => a.drawX - b.drawX);
+  for (const c of sortedCustomers) Art.drawCustomer(ctx, c, t);
+  Art.drawCounter(ctx);
+  for (const c of sortedCustomers) Art.drawCustomerBubble(ctx, c, t);
+
+  for (const p of activePlayers) {
+    Art.drawPlayerDino(ctx, {
+      x: p.x, y: p.y, kind: p.kind, face: p.face, walk: p.walk, moving: p.moving,
+      items: p.items, squash: p.squash, time: t, id: p.id, active: true,
+    });
+  }
+  for (const st of Object.values(game.stations)) Art.drawStation(ctx, st.kind, st, t);
+  for (const st of Object.values(game.stations)) Art.drawStationStatus(ctx, st.kind, st, t);
+
+  drawEffects(ctx);
+
+  for (const [p, info] of prompts) {
+    // Serving prompts sit beside the chef so they never hide the customer's face.
+    const px = info.serve ? clamp(p.x + 70, 160, 1130) : p.x;
+    const py = info.serve ? p.y - 108 : p.y - 170;
+    Art.drawPrompt(ctx, px, py, p.keyLabel, info.label, info.color, t);
+  }
+
+  drawBanner();
+
+  if (game.flash > 0) {
+    ctx.fillStyle = `rgba(255, 70, 45, ${game.flash * 0.28})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function draw() {
+  const dpr = view.dpr;
+  const { w, h, frame: f } = view;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  // letterbox background
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#3e2419');
+  bg.addColorStop(0.5, '#24140e');
+  bg.addColorStop(1, '#180d09');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const shake = game.shake > 0 && game.state === 'playing' ? game.shake : 0;
+  const sx = shake ? Math.sin(game.time * 83) * shake * 0.6 : 0;
+  const sy = shake ? Math.cos(game.time * 71) * shake * 0.4 : 0;
+
+  ctx.save();
+  rr(ctx, f.x, f.y, f.w, f.h, Math.min(16, f.w * 0.02));
+  ctx.clip();
+  ctx.translate(f.x + sx, f.y + sy);
+  ctx.scale(f.scale, f.scale);
+  if (game.state === 'title') drawTitleScene(game.titleT + 4);
+  else drawGameScene(game.time + 4);
+  ctx.restore();
+
+  // subtle frame outline
+  rr(ctx, f.x + 0.5, f.y + 0.5, f.w - 1, f.h - 1, Math.min(16, f.w * 0.02));
+  ctx.strokeStyle = 'rgba(255, 226, 177, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------------------
+// Main loop
+// ---------------------------------------------------------------------------
+let lastTime = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+  lastTime = now;
+  update(dt);
+  draw();
   requestAnimationFrame(frame);
 }
 
-boot();
+// ---------------------------------------------------------------------------
+// Events & boot
+// ---------------------------------------------------------------------------
+dom.modeCards.forEach((card) => {
+  card.addEventListener('click', () => {
+    if (game.state !== 'title') return;
+    audio.init();
+    setMode(card.dataset.mode);
+    audio.sfx('select');
+  });
+});
 
-if (import.meta.env.DEV) {
-  // Development-only inspection handle used for automated smoke tests.
-  window.__tideborn = {
-    game, player, cam, keys, world, entities, respawns,
-    spliceSkill, damageEntity, damagePlayer, hitEntity, killEntity, healPlayer,
-    openLab, closeLab, pauseGame, resumeGame, startGame, resetGame, showEnd,
-    getState: () => ({
-      state: game.state, ep: game.ep, organs: [...game.organs], dna: [...game.dna],
-      kills: game.kills, hp: player.hp, maxHp: player.stats.maxHp,
-      pos: player.pos.toArray(), zone: getZone(Math.max(0, -player.pos.y)).id,
-      deepest: game.deepest, bossKilled: game.bossKilled,
-      entityCount: entities.length,
-    }),
-    teleport(x, y, z) { player.pos.set(x, y, z); player.vel.set(0, 0, 0); },
-  };
-}
+dom.start.addEventListener('click', () => {
+  if (game.state !== 'title') return;
+  dom.start.blur();
+  audio.init();
+  startRun(game.mode);
+});
+
+dom.pause.addEventListener('click', () => { if (game.state === 'playing') pauseGame(); });
+dom.sound.addEventListener('click', toggleMute);
+dom.resume.addEventListener('click', resumeGame);
+dom.restart.addEventListener('click', restartShiftFromPause);
+dom.quit.addEventListener('click', () => { dom.pauseModal.classList.add('hidden'); goTitle(); audio.sfx('click'); });
+
+dom.resultPrimary.addEventListener('click', () => {
+  const r = game.result;
+  if (!r) return;
+  dom.resultPrimary.blur();
+  dom.resultModal.classList.add('hidden');
+  if (r.kind === 'shift') {
+    beginShift(r.nextShift);
+    game.state = 'playing';
+    keys.clear(); resetTouch(); updateTouchVisibility();
+    audio.musicEnabled = true;
+    audio.sfx('start');
+    syncHUD();
+  } else if (r.kind === 'victory') {
+    startRun(game.mode);
+  } else if (r.kind === 'fail') {
+    retryShift();
+    audio.sfx('start');
+  }
+});
+
+dom.resultSecondary.addEventListener('click', () => {
+  dom.resultSecondary.blur();
+  dom.resultModal.classList.add('hidden');
+  goTitle();
+  audio.sfx('click');
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.state === 'playing') pauseGame();
+});
+
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+detectTouch();
+if (isTouch) players[0].keyLabel = 'ACT';
+setMode(isTouch ? 'solo' : 'coop');
+resize();
+updateTouchVisibility();
+setupTouch();
+updateSoundUI();
+dom.hearts.innerHTML = [0, 1, 2].map(() => HEART_HTML(true)).join('');
+requestAnimationFrame(frame);
+
+// Small debug/testing surface (also handy for judging the simulation).
+window.__rawr = {
+  game, players, startRun, beginShift, tryAction, spawnCustomer, completeCustomer, walkout, finishShift, goTitle, syncHUD,
+  setMode, pauseGame, resumeGame, retryShift,
+};

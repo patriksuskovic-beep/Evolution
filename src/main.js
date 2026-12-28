@@ -4,6 +4,11 @@ import '@fontsource/silkscreen';
 import './style.css';
 import * as Art from './art.js';
 import { AudioEngine } from './audio.js';
+import {
+  AREAS, UPGRADES, COSMETICS, DEFAULT_STATS, computeStats, loadSave, writeSave,
+  levelCode, levelKey, getStars, isAreaUnlocked, isLevelUnlocked, firstOpenLevel,
+  upgradeCost, cosmeticById,
+} from './progression.js';
 
 const {
   W, H, TAU, SLOT_X, STATION_INFO, CUSTOMER_SPECIES, clamp, lerp, easeOutBack, easeOutCubic,
@@ -19,11 +24,6 @@ const MENU = {
   fries: { name: 'Lava Fries', short: 'FRIES', price: 6, cook: 3.8, window: 9.0 },
   soda: { name: 'Triassic Fizz', short: 'FIZZ', price: 5, cook: 2.1, window: 9.5 },
 };
-const SHIFTS = [
-  { name: 'Soft Launch', coop: 8, solo: 6, maxActive: 2, spawn: [3.2, 4.3], patience: -2, counts: [0.62, 0.38, 0] },
-  { name: 'Lunch Rush', coop: 12, solo: 9, maxActive: 3, spawn: [2.5, 3.5], patience: -5, counts: [0.25, 0.5, 0.25] },
-  { name: 'Grand Opening', coop: 16, solo: 12, maxActive: 4, spawn: [2.0, 3.0], patience: -8, counts: [0, 0.45, 0.55] },
-];
 const WALK_BOUNDS = { x1: 64, x2: 1216, y1: 342, y2: 594 };
 const PLAYER_SPEED = 258;
 const P1_ACTIONS = ['KeyE', 'Space', 'KeyF'];
@@ -42,39 +42,64 @@ const canvas = $('game-canvas');
 const ctx = canvas.getContext('2d');
 const app = $('app');
 const dom = {
-  hud: $('hud'), title: $('title-screen'), start: $('start-button'), pauseModal: $('pause-modal'), resultModal: $('result-modal'),
+  hud: $('hud'), title: $('title-screen'), start: $('start-button'), startLabel: $('start-label'),
+  pauseModal: $('pause-modal'), resultModal: $('result-modal'), mapModal: $('map-modal'), shopModal: $('shop-modal'),
   shift: $('hud-shift'), shiftName: $('hud-shift-name'), served: $('hud-served'), progressFill: $('hud-progress-fill'),
   combo: $('combo-chip'), comboVal: $('hud-combo'), hearts: $('hud-hearts'), coins: $('hud-coins'), coinsChip: document.querySelector('.coins-chip'),
   sound: $('sound-button'), pause: $('pause-button'), toasts: $('toasts'),
   resume: $('resume-button'), restart: $('restart-button'), quit: $('quit-button'),
+  pauseLocation: $('pause-location'),
   resultKicker: $('result-kicker'), resultTitle: $('result-title'), resultCopy: $('result-copy'), resultStats: $('result-stats'),
-  resultStars: $('result-stars'), resultPrimary: $('result-primary'), resultSecondary: $('result-secondary'),
+  resultStars: $('result-stars'), resultPrimary: $('result-primary'), resultSecondary: $('result-secondary'), resultHome: $('result-home'),
   resultCard: document.querySelector('.result-card'),
+  titleArea: $('title-area'), titleLevel: $('title-level'), titleStars: $('title-stars'), titleCoins: $('title-coins'),
+  mapBtn: $('map-button'), shopBtn: $('shop-button'),
+  mapAreas: $('map-areas'), mapNote: $('map-note'), mapShop: $('map-shop-button'), mapClose: $('map-close-button'),
+  shopCoins: $('shop-coins'), shopItems: $('shop-items'), shopNote: $('shop-note'), shopCopy: $('shop-copy'),
+  shopTitle: $('shop-title'), shopTabUp: $('shop-tab-upgrades'), shopTabCos: $('shop-tab-cosmetics'), shopClose: $('shop-close-button'),
   touch: $('touch-controls'), joystick: $('joystick'), knob: $('joystick-knob'), touchAction: $('touch-action'), mobileHelp: $('mobile-help'),
   modeCards: [...document.querySelectorAll('.mode-card')],
 };
 
 const audio = new AudioEngine();
+let save = loadSave();
+let shopTab = 'upgrades';
 
 // ---------------------------------------------------------------------------
 // Game state
 // ---------------------------------------------------------------------------
-function makeStations() {
+function makeStations(stats) {
+  const s = stats || { cookMult: 1, warmMult: 1 };
+  const build = (key, kind, item) => ({
+    key, kind, item, ...STATION_INFO[item], ...MENU[item],
+    cook: MENU[item].cook * s.cookMult,
+    window: MENU[item].window * s.warmMult,
+    state: 'idle', t: 0, readyT: 0, emit: 0,
+  });
   return {
-    grill: { key: 'grill', kind: 'grill', item: 'burger', ...STATION_INFO.burger, ...MENU.burger, state: 'idle', t: 0, readyT: 0, emit: 0 },
-    fryer: { key: 'fryer', kind: 'fryer', item: 'fries', ...STATION_INFO.fries, ...MENU.fries, state: 'idle', t: 0, readyT: 0, emit: 0 },
-    soda: { key: 'soda', kind: 'soda', item: 'soda', ...STATION_INFO.soda, ...MENU.soda, state: 'idle', t: 0, readyT: 0, emit: 0 },
+    grill: build('grill', 'grill', 'burger'),
+    fryer: build('fryer', 'fryer', 'fries'),
+    soda: build('soda', 'soda', 'soda'),
   };
 }
 
 const game = {
-  state: 'title', mode: 'coop', time: 0, titleT: 0,
-  shiftIdx: 0, served: 0, target: 8, hearts: 3, coins: 0, combo: 0, bestCombo: 0,
+  state: 'title', mode: save.mode || 'coop', time: 0, titleT: 0,
+  areaIdx: save.selected.area, levelIdx: save.selected.level,
+  served: 0, target: 8, hearts: 3, maxHearts: 3, coins: save.coins, combo: 0, bestCombo: 0,
   totalServed: 0, totalCoins: 0, missed: 0, freshCount: 0, shiftBestCombo: 0,
+  stats: { ...DEFAULT_STATS },
   customers: [], floats: [], particles: [], stations: makeStations(),
   spawnTimer: 2, nextId: 1, banner: null, pendingEnd: null, tutorialT: 0,
-  shake: 0, flash: 0, checkpoint: null, result: null, hudDirty: true, prevHearts: 3,
+  shake: 0, flash: 0, checkpoint: null, result: null, hudDirty: true, prevHearts: 3, prevMaxHearts: -1,
 };
+
+function currentArea() { return AREAS[game.areaIdx] || AREAS[0]; }
+function currentLevel() { return currentArea().levels[game.levelIdx] || currentArea().levels[0]; }
+function currentStats() { return game.stats || DEFAULT_STATS; }
+function playerCosmetic(id) { return save.equipped[id === 0 ? 'p1' : 'p2'] || 'chef'; }
+function persist() { writeSave(save); }
+function earn(base) { return Math.max(1, Math.round(base * (currentStats().coinMult || 1))); }
 
 function makePlayer(id) {
   return {
@@ -91,7 +116,6 @@ function resetPlayers() {
   const p1 = makePlayer(0);
   const p2 = makePlayer(1);
   if (game.mode === 'solo') { p1.x = 576; }
-  if (isTouch) p1.keyLabel = 'ACT';
   if (isTouch) p1.keyLabel = 'ACT';
   Object.assign(players[0], p1);
   Object.assign(players[1], p2);
@@ -147,16 +171,19 @@ const HEART_HTML = (full, pop = false) => `<span class="heart ${full ? 'full' : 
 
 function syncHUD() {
   game.hudDirty = false;
-  dom.shift.textContent = `${game.shiftIdx + 1}/3`;
-  dom.shiftName.textContent = SHIFTS[game.shiftIdx].name;
+  dom.shift.textContent = levelCode(game.areaIdx, game.levelIdx);
+  dom.shiftName.textContent = currentLevel().name;
   dom.served.textContent = `${Math.min(game.served, game.target)}/${game.target}`;
   dom.progressFill.style.width = `${clamp((game.served / game.target) * 100, 0, 100)}%`;
-  if (game.hearts !== game.prevHearts) {
-    const lost = game.hearts < game.prevHearts;
-    dom.hearts.innerHTML = [0, 1, 2].map((i) => HEART_HTML(i < game.hearts, lost && i === game.hearts)).join('');
+  const maxH = game.maxHearts || 3;
+  if (game.hearts !== game.prevHearts || game.prevMaxHearts !== maxH) {
+    const lost = game.hearts < game.prevHearts && game.prevHearts <= maxH;
+    dom.hearts.innerHTML = Array.from({ length: maxH }, (_, i) => HEART_HTML(i < game.hearts, lost && i === game.hearts)).join('');
     game.prevHearts = game.hearts;
+    game.prevMaxHearts = maxH;
   } else if (!dom.hearts.children.length) {
-    dom.hearts.innerHTML = [0, 1, 2].map((i) => HEART_HTML(i < game.hearts)).join('');
+    dom.hearts.innerHTML = Array.from({ length: maxH }, (_, i) => HEART_HTML(i < game.hearts)).join('');
+    game.prevMaxHearts = maxH;
   }
   const prevCoins = dom.coins.dataset.value ? Number(dom.coins.dataset.value) : game.coins;
   dom.coins.dataset.value = String(game.coins);
@@ -205,21 +232,290 @@ function updateSoundUI() {
 function toggleMute() {
   audio.init();
   audio.setMuted(!audio.muted);
+  save.muted = audio.muted;
+  persist();
   updateSoundUI();
   if (!audio.muted) audio.sfx('click');
 }
 
 // ---------------------------------------------------------------------------
-// Flow: title, run, shift, pause, results
+// Flow: title, map, shop, levels, pause, results
 // ---------------------------------------------------------------------------
-function setMode(mode) {
-  if (game.state !== 'title') return;
-  game.mode = mode;
+function applyModeUI() {
   dom.modeCards.forEach((card) => {
-    const active = card.dataset.mode === mode;
+    const active = card.dataset.mode === game.mode;
     card.classList.toggle('active', active);
     card.setAttribute('aria-checked', String(active));
   });
+}
+
+function setMode(mode) {
+  if (game.state !== 'title') return;
+  game.mode = mode === 'solo' ? 'solo' : 'coop';
+  save.mode = game.mode;
+  persist();
+  applyModeUI();
+}
+
+function refreshTitleUI() {
+  const area = AREAS[save.selected.area] || AREAS[0];
+  const lv = area.levels[save.selected.level] || area.levels[0];
+  dom.titleArea.textContent = `AREA ${save.selected.area + 1} · ${area.name.toUpperCase()}`;
+  dom.titleLevel.textContent = `Level ${levelCode(save.selected.area, save.selected.level)} · ${lv.name}`;
+  const stars = getStars(save, save.selected.area, save.selected.level);
+  dom.titleStars.innerHTML = [0, 1, 2].map((i) => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('');
+  dom.titleStars.setAttribute('aria-label', stars ? `${stars} of 3 stars earned` : 'Not cleared yet');
+  dom.titleCoins.textContent = String(save.coins);
+  dom.startLabel.textContent = `Start Level ${levelCode(save.selected.area, save.selected.level)}`;
+  applyModeUI();
+}
+
+function refreshWalletUI() {
+  game.coins = save.coins;
+  dom.titleCoins.textContent = String(save.coins);
+  dom.shopCoins.textContent = String(save.coins);
+  game.hudDirty = true;
+}
+
+function isOverlayOpen() {
+  return !dom.mapModal.classList.contains('hidden') || !dom.shopModal.classList.contains('hidden');
+}
+
+function setMapNote(text, cls = '') {
+  dom.mapNote.textContent = text;
+  dom.mapNote.className = `modal-note ${cls}`;
+}
+
+function setShopNote(text, cls = '') {
+  dom.shopNote.textContent = text;
+  dom.shopNote.className = `modal-note ${cls}`;
+}
+
+function openMap() {
+  if (game.state !== 'title' && game.state !== 'result') return;
+  renderMap();
+  setMapNote('');
+  dom.mapModal.classList.remove('hidden');
+  audio.sfx('click');
+}
+
+function closeMap(silent = false) {
+  dom.mapModal.classList.add('hidden');
+  if (!silent) audio.sfx('click');
+}
+
+function openShop(tab) {
+  if (game.state !== 'title' && game.state !== 'result') return;
+  if (tab === 'upgrades' || tab === 'cosmetics') shopTab = tab;
+  setShopNote('');
+  renderShop();
+  dom.shopModal.classList.remove('hidden');
+  audio.sfx('click');
+}
+
+function closeShop(silent = false) {
+  dom.shopModal.classList.add('hidden');
+  if (!silent) audio.sfx('click');
+  if (game.state === 'title') refreshTitleUI();
+  refreshWalletUI();
+}
+
+function switchShopTab(tab) {
+  shopTab = tab === 'cosmetics' ? 'cosmetics' : 'upgrades';
+  setShopNote('');
+  renderShop();
+  audio.sfx('click');
+}
+
+function renderMap() {
+  dom.mapAreas.innerHTML = '';
+  AREAS.forEach((area, a) => {
+    const unlocked = isAreaUnlocked(save, a);
+    const current = save.selected.area === a;
+    const cleared = area.levels.filter((_, l) => getStars(save, a, l) > 0).length;
+    const card = document.createElement('div');
+    card.className = `area-card${unlocked ? '' : ' locked'}${current ? ' current' : ''}`;
+    card.dataset.area = String(a);
+    const chip = !unlocked ? 'LOCKED' : current ? 'YOU ARE HERE' : 'TRAVEL HERE';
+    const chipCls = !unlocked ? ' locked' : current ? ' current' : '';
+    const perk = unlocked ? area.perk : `Clear ${AREAS[a - 1].name} to unlock`;
+    const levelsHtml = area.levels.map((lv, l) => {
+      const lvUnlocked = isLevelUnlocked(save, a, l);
+      const stars = getStars(save, a, l);
+      const cur = current && save.selected.level === l;
+      const starsHtml = [0, 1, 2].map((i) => `<span class="${i < stars ? '' : 'off'}">★</span>`).join('');
+      const right = lvUnlocked
+        ? `<span class="map-level-stars" aria-label="${stars} of 3 stars">${starsHtml}</span>`
+        : `<span class="map-level-lock">LOCKED</span>`;
+      return `<button class="map-level${lvUnlocked ? '' : ' locked'}${cur ? ' current' : ''}" type="button" data-area="${a}" data-level="${l}" ${lvUnlocked ? '' : 'aria-disabled="true"'}>
+        <span class="map-level-code">${levelCode(a, l)}</span>
+        <span class="map-level-info"><b>${lv.name}</b><small>Target ${lv.solo} solo · ${lv.coop} co-op</small></span>
+        ${right}
+      </button>`;
+    }).join('');
+    card.innerHTML = `
+      <div class="area-head"><span class="area-kicker">AREA ${a + 1} · ${cleared}/${area.levels.length} CLEARED</span><span class="area-chip${chipCls}">${chip}</span></div>
+      <h3 class="area-name">${area.name}</h3>
+      <p class="area-tagline">${area.tagline}</p>
+      <div class="area-perk">${perk}</div>
+      <div class="area-levels">${levelsHtml}</div>`;
+    dom.mapAreas.appendChild(card);
+  });
+}
+
+function selectLevel(areaIdx, levelIdx, { close = true, silent = false } = {}) {
+  if (!isLevelUnlocked(save, areaIdx, levelIdx)) return false;
+  const areaChanged = save.selected.area !== areaIdx;
+  save.selected = { area: areaIdx, level: levelIdx };
+  persist();
+  if (game.state === 'title') {
+    game.areaIdx = areaIdx;
+    game.levelIdx = levelIdx;
+    refreshTitleUI();
+  }
+  if (!silent) audio.sfx(areaChanged ? 'travel' : 'select');
+  if (close) closeMap(true);
+  return true;
+}
+
+function drawCosmeticPreview(canvas, cosmeticId) {
+  const c = canvas.getContext('2d');
+  if (!c) return;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  c.save();
+  c.scale(0.5, 0.5);
+  Art.drawPlayerDino(c, {
+    x: 80, y: 250, kind: 'rex', face: 1, walk: 0, moving: false, items: [], squash: 0,
+    time: 0.8, id: 0, active: true, cosmetic: cosmeticId,
+  });
+  Art.drawPlayerDino(c, {
+    x: 240, y: 250, kind: 'trike', face: 1, walk: 0, moving: false, items: [], squash: 0,
+    time: 0.8, id: 1, active: true, cosmetic: cosmeticId,
+  });
+  c.restore();
+}
+
+function shopHeader(copy, title) {
+  dom.shopTitle.textContent = title;
+  dom.shopCopy.textContent = copy;
+}
+
+function renderShop() {
+  dom.shopCoins.textContent = String(save.coins);
+  const isUpgrades = shopTab === 'upgrades';
+  dom.shopTabUp.classList.toggle('active', isUpgrades);
+  dom.shopTabCos.classList.toggle('active', !isUpgrades);
+  dom.shopTabUp.setAttribute('aria-selected', String(isUpgrades));
+  dom.shopTabCos.setAttribute('aria-selected', String(!isUpgrades));
+  dom.shopItems.innerHTML = '';
+  if (isUpgrades) {
+    shopHeader('Permanent kitchen upgrades. They apply to every level and both chefs — invest between stops!', 'UPGRADES');
+    UPGRADES.forEach((def) => {
+      const lvl = save.upgrades[def.id] || 0;
+      const max = def.costs.length;
+      const cost = upgradeCost(def, lvl);
+      const maxed = cost === null;
+      const affordable = !maxed && save.coins >= cost;
+      const el = document.createElement('div');
+      el.className = `shop-item${maxed ? ' maxed' : ''}`;
+      el.dataset.upgrade = def.id;
+      const effect = maxed
+        ? `<b>${def.levels[lvl - 1]}</b>`
+        : `${lvl > 0 ? `${def.levels[lvl - 1]} → ` : ''}<b>${def.levels[lvl]}</b>`;
+      el.innerHTML = `
+        <span class="shop-badge" style="background:${def.color}">${def.badge}</span>
+        <div class="shop-item-head"><span class="shop-item-name">${def.name}</span><span class="shop-pips">${Array.from({ length: max }, (_, i) => `<i class="pip${i < lvl ? ' on' : ''}"></i>`).join('')}</span></div>
+        <div class="shop-item-desc">${effect}<br>${def.blurb}</div>
+        <div class="shop-item-foot"><button class="buy-btn${maxed ? ' maxed' : ''}" type="button" data-buy-upgrade="${def.id}" ${maxed || !affordable ? 'disabled' : ''}>${maxed ? 'MAXED' : `Buy $${cost}`}</button></div>`;
+      dom.shopItems.appendChild(el);
+    });
+  } else {
+    shopHeader('Hats, shades and sparkle for Rexy and Spike. Buy a look, then pick which dino wears it!', 'DINO COSMETICS');
+    COSMETICS.forEach((def) => {
+      const owned = save.ownedCosmetics.includes(def.id);
+      const affordable = save.coins >= def.cost;
+      const p1 = save.equipped.p1 === def.id;
+      const p2 = save.equipped.p2 === def.id;
+      const el = document.createElement('div');
+      el.className = `shop-item${owned ? ' owned' : ''}`;
+      el.dataset.cosmetic = def.id;
+      const foot = owned
+        ? `<span class="equip-label">WEAR</span>
+           <button class="equip-btn p1${p1 ? ' active' : ''}" type="button" data-equip="p1" data-cosmetic="${def.id}" aria-pressed="${p1}">Rexy</button>
+           <button class="equip-btn p2${p2 ? ' active' : ''}" type="button" data-equip="p2" data-cosmetic="${def.id}" aria-pressed="${p2}">Spike</button>`
+        : `<button class="buy-btn" type="button" data-buy-cosmetic="${def.id}" ${affordable ? '' : 'disabled'}>${def.cost === 0 ? 'Free' : `Buy $${def.cost}`}</button>`;
+      el.innerHTML = `
+        <canvas class="shop-preview" width="164" height="132" aria-hidden="true"></canvas>
+        <div class="shop-item-head"><span class="shop-item-name">${def.name}</span></div>
+        <div class="shop-item-desc">${def.desc}</div>
+        <div class="shop-item-foot">${foot}</div>`;
+      dom.shopItems.appendChild(el);
+      drawCosmeticPreview(el.querySelector('canvas'), def.id);
+    });
+  }
+}
+
+function buyUpgrade(id) {
+  const def = UPGRADES.find((u) => u.id === id);
+  if (!def) return;
+  const lvl = save.upgrades[id] || 0;
+  const cost = upgradeCost(def, lvl);
+  if (cost === null) return;
+  if (save.coins < cost) {
+    setShopNote(`Need $${cost - save.coins} more for ${def.name}.`, 'bad');
+    audio.sfx('wrong');
+    return;
+  }
+  save.coins -= cost;
+  save.upgrades[id] = lvl + 1;
+  persist();
+  audio.init();
+  audio.sfx('buy');
+  renderShop();
+  setShopNote(`${def.name} upgraded — ${def.levels[lvl]}!`, 'good');
+  refreshWalletUI();
+  if (game.state === 'title') refreshTitleUI();
+}
+
+function buyCosmetic(id) {
+  const def = cosmeticById(id);
+  if (!def || save.ownedCosmetics.includes(id)) return;
+  if (save.coins < def.cost) {
+    setShopNote(`Need $${def.cost - save.coins} more for ${def.name}.`, 'bad');
+    audio.sfx('wrong');
+    return;
+  }
+  save.coins -= def.cost;
+  save.ownedCosmetics.push(id);
+  persist();
+  audio.init();
+  audio.sfx('buy');
+  renderShop();
+  setShopNote(`${def.name} unlocked! Choose Rexy or Spike to wear it.`, 'good');
+  refreshWalletUI();
+  if (game.state === 'title') refreshTitleUI();
+}
+
+function equipCosmetic(slot, id) {
+  if (slot !== 'p1' && slot !== 'p2') return;
+  if (!save.ownedCosmetics.includes(id)) return;
+  const def = cosmeticById(id);
+  const who = slot === 'p1' ? 'Rexy' : 'Spike';
+  if (save.equipped[slot] === id) {
+    if (id === 'chef') return;
+    save.equipped[slot] = 'chef';
+    persist();
+    audio.sfx('click');
+    renderShop();
+    setShopNote(`${who} switched back to the Classic Toque.`, '');
+    return;
+  }
+  save.equipped[slot] = id;
+  persist();
+  audio.sfx('select');
+  renderShop();
+  setShopNote(`${who} is now wearing ${def.name}!`, 'good');
 }
 
 function goTitle() {
@@ -228,26 +524,41 @@ function goTitle() {
   game.pendingEnd = null;
   game.result = null;
   game.customers = []; game.floats = []; game.particles = [];
+  game.areaIdx = save.selected.area;
+  game.levelIdx = save.selected.level;
+  game.coins = save.coins;
   dom.hud.classList.add('hidden');
   dom.pauseModal.classList.add('hidden');
   dom.resultModal.classList.add('hidden');
+  dom.mapModal.classList.add('hidden');
+  dom.shopModal.classList.add('hidden');
   dom.title.classList.remove('hidden');
   dom.toasts.innerHTML = '';
   keys.clear(); resetTouch();
   updateTouchVisibility();
+  refreshTitleUI();
   audio.musicEnabled = true;
 }
 
 function startRun(mode) {
-  setMode(mode);
-  if (game.mode !== mode) game.mode = mode;
-  resetPlayers();
-  game.coins = 0; game.totalCoins = 0; game.totalServed = 0; game.bestCombo = 0; game.missed = 0; game.freshCount = 0;
-  dom.coins.dataset.value = '0';
-  beginShift(0);
+  const chosen = mode === 'solo' ? 'solo' : 'coop';
+  game.mode = chosen;
+  save.mode = chosen;
+  persist();
+  applyModeUI();
+  if (!isLevelUnlocked(save, save.selected.area, save.selected.level)) {
+    save.selected = firstOpenLevel(save);
+    persist();
+  }
+  game.totalCoins = 0; game.totalServed = 0; game.bestCombo = 0; game.missed = 0; game.freshCount = 0;
+  game.coins = save.coins;
+  dom.coins.dataset.value = String(game.coins);
+  beginLevel(save.selected.area, save.selected.level);
   dom.title.classList.add('hidden');
   dom.pauseModal.classList.add('hidden');
   dom.resultModal.classList.add('hidden');
+  dom.mapModal.classList.add('hidden');
+  dom.shopModal.classList.add('hidden');
   dom.hud.classList.remove('hidden');
   game.state = 'playing';
   keys.clear(); resetTouch(); updateTouchVisibility();
@@ -258,25 +569,40 @@ function startRun(mode) {
   syncHUD();
 }
 
-function beginShift(idx) {
-  const sh = SHIFTS[idx];
-  game.shiftIdx = idx;
+function beginLevel(areaIdx, levelIdx) {
+  const area = AREAS[areaIdx];
+  if (!area) return false;
+  const lv = area.levels[levelIdx];
+  if (!lv || !isLevelUnlocked(save, areaIdx, levelIdx)) return false;
+  game.areaIdx = areaIdx;
+  game.levelIdx = levelIdx;
+  save.selected = { area: areaIdx, level: levelIdx };
+  persist();
+  const stats = computeStats(save, areaIdx);
+  game.stats = stats;
+  game.maxHearts = stats.maxHearts;
+  game.coins = save.coins;
   game.served = 0;
-  game.hearts = 3;
+  game.hearts = game.maxHearts;
   game.prevHearts = -1;
+  game.prevMaxHearts = -1;
   game.combo = 0;
   game.shiftBestCombo = 0;
-  game.target = game.mode === 'solo' ? sh.solo : sh.coop;
+  game.target = game.mode === 'solo' ? lv.solo : lv.coop;
   game.shiftTime = 0;
   game.customers = []; game.floats = []; game.particles = [];
-  game.stations = makeStations();
+  game.stations = makeStations(stats);
   game.spawnTimer = 1.8;
   game.pendingEnd = null;
-  game.tutorialT = idx === 0 ? 7.5 : 0;
+  game.tutorialT = areaIdx === 0 && levelIdx === 0 ? 7.5 : 0;
   game.shake = 0; game.flash = 0;
-  game.banner = { text: `SHIFT ${idx + 1}`, sub: sh.name.toUpperCase(), t: 0, dur: 2.4 };
+  game.banner = {
+    text: `LEVEL ${levelCode(areaIdx, levelIdx)}`,
+    sub: `${area.name.toUpperCase()} · ${lv.name.toUpperCase()}`,
+    t: 0, dur: 2.6,
+  };
   game.checkpoint = {
-    coins: game.coins, totalCoins: game.totalCoins, totalServed: game.totalServed,
+    coins: save.coins, totalCoins: game.totalCoins, totalServed: game.totalServed,
     bestCombo: game.bestCombo, missed: game.missed, freshCount: game.freshCount,
   };
   resetPlayers();
@@ -284,26 +610,33 @@ function beginShift(idx) {
   spawnCustomer(1, true);
   game.spawnTimer = 1.6;
   game.hudDirty = true;
+  return true;
 }
 
-function retryShift() {
+function beginShift(idx) { return beginLevel(game.areaIdx, idx); }
+
+function retryLevel() {
   const cp = game.checkpoint;
   if (cp) {
-    game.coins = cp.coins; game.totalCoins = cp.totalCoins; game.totalServed = cp.totalServed;
+    game.totalCoins = cp.totalCoins; game.totalServed = cp.totalServed;
     game.bestCombo = cp.bestCombo; game.missed = cp.missed; game.freshCount = cp.freshCount;
   }
-  beginShift(game.shiftIdx);
+  beginLevel(game.areaIdx, game.levelIdx);
   game.state = 'playing';
   keys.clear(); resetTouch(); updateTouchVisibility();
   dom.resultModal.classList.add('hidden');
+  dom.shopModal.classList.add('hidden');
+  dom.mapModal.classList.add('hidden');
   audio.musicEnabled = true;
   syncHUD();
 }
+const retryShift = retryLevel;
 
 function pauseGame() {
   if (game.state !== 'playing') return;
   game.state = 'paused';
   keys.clear(); resetTouch(); updateTouchVisibility();
+  dom.pauseLocation.textContent = `${currentArea().name.toUpperCase()} · LEVEL ${levelCode(game.areaIdx, game.levelIdx)} · ${currentLevel().name.toUpperCase()}`;
   dom.pauseModal.classList.remove('hidden');
   audio.musicEnabled = false;
   audio.sfx('click');
@@ -320,17 +653,36 @@ function resumeGame() {
 
 function restartShiftFromPause() {
   dom.pauseModal.classList.add('hidden');
-  retryShift();
+  retryLevel();
   audio.sfx('start');
 }
 
-function finishShift() {
-  if (game.shiftIdx >= SHIFTS.length - 1) {
-    showResult({ kind: 'victory', stars: clamp(game.hearts, 1, 3) });
-  } else {
-    showResult({ kind: 'shift', stars: clamp(game.hearts, 1, 3), nextShift: game.shiftIdx + 1 });
+function finishLevel() {
+  const areaIdx = game.areaIdx;
+  const area = AREAS[areaIdx];
+  const levelIdx = game.levelIdx;
+  const stars = clamp(game.hearts, 1, 3);
+  const key = levelKey(areaIdx, levelIdx);
+  const prevStars = getStars(save, areaIdx, levelIdx);
+  const firstClear = prevStars === 0;
+  const hasNextInArea = levelIdx + 1 < area.levels.length;
+  const travelArea = !hasNextInArea && areaIdx + 1 < AREAS.length ? areaIdx + 1 : null;
+  const wasTravelUnlocked = travelArea != null ? isAreaUnlocked(save, travelArea) : false;
+  save.cleared[key] = Math.max(prevStars, stars);
+  const bonus = earn(15 + areaIdx * 10 + levelIdx * 5 + stars * 3);
+  addCoins(bonus);
+  persist();
+  if (!hasNextInArea && travelArea == null) {
+    showResult({ kind: 'victory', stars, bonus, next: null, travelArea: null, unlockedNewArea: false });
+    return;
   }
+  const next = hasNextInArea ? { area: areaIdx, level: levelIdx + 1 } : { area: travelArea, level: 0 };
+  showResult({
+    kind: 'shift', stars, bonus, next, travelArea,
+    unlockedNewArea: travelArea != null && firstClear && !wasTravelUnlocked,
+  });
 }
+const finishShift = finishLevel;
 
 function finishFail() {
   showResult({ kind: 'fail', stars: 0 });
@@ -340,54 +692,69 @@ function showResult(result) {
   game.state = 'result';
   game.result = result;
   keys.clear(); resetTouch(); updateTouchVisibility();
-  const cp = game.checkpoint;
-  const sh = SHIFTS[game.shiftIdx];
-  const shiftCoins = game.coins - cp.coins;
+  const cp = game.checkpoint || { coins: save.coins, missed: game.missed, freshCount: game.freshCount };
+  const area = currentArea();
+  const lv = currentLevel();
+  const levelCoins = Math.max(0, game.coins - cp.coins);
   const missedShift = game.missed - cp.missed;
   const freshShift = game.freshCount - cp.freshCount;
+  const code = levelCode(game.areaIdx, game.levelIdx);
   dom.resultCard.classList.remove('fail', 'victory');
   let kicker, title, copy, stats, primary, secondary, sfx;
   const starsRow = (n) => [0, 1, 2].map((i) => `<span class="star ${i < n ? 'lit' : ''}">★</span>`).join('');
-  dom.resultStars.innerHTML = starsRow(result.stars).replace(/class="star"/g, 'class="star"');
+  dom.resultStars.innerHTML = starsRow(result.stars);
   if (result.kind === 'shift') {
-    kicker = `SHIFT ${game.shiftIdx + 1} COMPLETE`;
-    title = 'ORDER UP!';
-    copy = `${sh.name} is in the books! The dinos are fed and the grill is still humming. Ready for the next rush?`;
+    const travel = result.travelArea != null;
+    const nextArea = travel ? AREAS[result.travelArea] : null;
+    if (travel) {
+      kicker = `AREA ${game.areaIdx + 1} CLEARED`;
+      title = result.unlockedNewArea ? 'NEW TURF!' : 'ORDER UP!';
+      copy = result.unlockedNewArea
+        ? `${area.name} is conquered! ${nextArea.name} is now unlocked — pack the food truck and take the crew to a brand-new area.`
+        : `${area.name} is in the books again! ${nextArea.name} is ready whenever you want to hit the road.`;
+      primary = `Travel to ${nextArea.name}`;
+    } else {
+      kicker = `LEVEL ${code} CLEARED`;
+      title = 'ORDER UP!';
+      copy = `${lv.name} is in the books! Level clear bonus: +$${result.bonus}. ${freshShift > 0 ? `Fresh bonuses grabbed: ${freshShift}. ` : ''}Ready for the next rush?`;
+      primary = `Next Level ${levelCode(result.next.area, result.next.level)}`;
+    }
     stats = [
       ['ORDERS', `${game.served}/${game.target}`, 'good'],
-      ['SHIFT COINS', `+$${shiftCoins}`, ''],
-      ['HEARTS LEFT', `${game.hearts}/3`, ''],
+      ['COINS EARNED', `+$${levelCoins}`, ''],
+      ['HEARTS LEFT', `${game.hearts}/${game.maxHearts}`, ''],
     ];
-    primary = 'Next Shift'; secondary = 'Back to Title'; sfx = 'complete';
+    secondary = 'Upgrades & Cosmetics'; sfx = 'complete';
   } else if (result.kind === 'victory') {
-    kicker = 'GRAND OPENING SMASHED';
+    kicker = 'ALL 9 LEVELS CLEARED';
     title = 'DINO-MITE!';
-    copy = 'You turned a tiny drive-thru into the hottest spot in the Cretaceous. The volcano grill is legendary — the herd is fed!';
+    copy = `You turned a tiny volcano drive-thru into a three-area empire — volcano, jungle and crystal cove! Final clear bonus: +$${result.bonus}. The whole Cretaceous is fed!`;
     stats = [
-      ['TOTAL ORDERS', String(game.totalServed), 'good'],
-      ['TOTAL COINS', `$${game.totalCoins}`, ''],
-      ['BEST COMBO', `x${game.bestCombo}`, ''],
+      ['TOTAL ORDERS', String(save.totalServed), 'good'],
+      ['WALLET', `$${save.coins}`, ''],
+      ['BEST COMBO', `x${save.bestCombo}`, ''],
     ];
-    primary = 'Play Again'; secondary = 'Back to Title'; sfx = 'win';
+    primary = 'Travel Map'; secondary = 'Upgrades & Cosmetics'; sfx = 'win';
     dom.resultCard.classList.add('victory');
   } else {
-    kicker = `SHIFT ${game.shiftIdx + 1} FLOPPED`;
+    kicker = `LEVEL ${code} FLOPPED`;
     title = 'EXTINCT!';
-    copy = `${sh.name} got the best of your crew. Shake it off, wipe the grill and open the doors again!`;
+    copy = `${lv.name} at ${area.name} got the best of your crew. Shake it off, wipe the grill and open the doors again — your tips from this attempt are banked!`;
     stats = [
       ['ORDERS', `${game.served}/${game.target}`, 'bad'],
-      ['SHIFT COINS', `+$${shiftCoins}`, ''],
+      ['COINS EARNED', `+$${levelCoins}`, ''],
       ['WALKOUTS', `x${missedShift}`, 'bad'],
     ];
-    primary = 'Retry Shift'; secondary = 'Back to Title'; sfx = 'fail';
+    primary = 'Retry Level'; secondary = 'Back to Title'; sfx = 'fail';
     dom.resultCard.classList.add('fail');
   }
   dom.resultKicker.textContent = kicker;
   dom.resultTitle.textContent = title;
-  dom.resultCopy.textContent = copy + (freshShift > 0 && result.kind === 'shift' ? ` Fresh bonuses grabbed: ${freshShift}.` : '');
+  dom.resultCopy.textContent = copy;
   dom.resultStats.innerHTML = stats.map(([label, val, cls]) => `<div class="result-stat"><small>${label}</small><b class="${cls}">${val}</b></div>`).join('');
   dom.resultPrimary.innerHTML = `${primary} <span class="btn-arrow">→</span>`;
   dom.resultSecondary.textContent = secondary;
+  dom.resultHome.classList.toggle('hidden', result.kind === 'fail');
   dom.resultModal.classList.remove('hidden');
   audio.musicEnabled = result.kind !== 'fail';
   audio.sfx(sfx);
@@ -404,7 +771,7 @@ function pickType() {
 }
 
 function makeOrder() {
-  const sh = SHIFTS[game.shiftIdx];
+  const sh = currentLevel();
   const [c1, c2] = sh.counts;
   const r = Math.random();
   const n = r < c1 ? 1 : r < c1 + c2 ? 2 : 3;
@@ -437,7 +804,7 @@ function pickFreeSlot() {
 }
 
 function spawnCustomer(slot, instant = false) {
-  const sh = SHIFTS[game.shiftIdx];
+  const sh = currentLevel();
   const usedSpecies = new Set(game.customers.filter((c) => c.state === 'waiting' || c.state === 'entering').map((c) => c.species.id));
   let speciesPool = CUSTOMER_SPECIES.filter((sp) => !usedSpecies.has(sp.id));
   if (!speciesPool.length) speciesPool = CUSTOMER_SPECIES;
@@ -446,7 +813,8 @@ function spawnCustomer(slot, instant = false) {
   let namePool = species.names.filter((n) => !usedNames.has(n));
   if (!namePool.length) namePool = species.names;
   const order = makeOrder();
-  const maxPatience = Math.max(22, 30 + 8 * order.length + rand(0, 6) + sh.patience);
+  const basePatience = Math.max(22, 30 + 8 * order.length + rand(0, 6) + sh.patience);
+  const maxPatience = Math.round(basePatience * (currentStats().patienceMult || 1));
   const side = slot < 2 ? -1 : 1;
   const from = side < 0 ? -110 : W + 110;
   const c = {
@@ -461,20 +829,28 @@ function spawnCustomer(slot, instant = false) {
 }
 
 function addCoins(n) {
+  if (!n) return;
   game.coins += n;
   game.totalCoins += n;
+  save.coins = Math.max(0, save.coins + n);
+  save.totalEarned = Math.max(0, save.totalEarned || 0) + n;
+  persist();
   game.hudDirty = true;
 }
 
 function completeCustomer(c) {
   const frac = clamp(c.patience / c.maxPatience, 0, 1);
-  const tip = 6 + Math.round(10 * frac) + Math.min(12, game.combo * 2);
+  const baseTip = 6 + Math.round(10 * frac) + Math.min(12, game.combo * 2);
+  const tip = earn(Math.round(baseTip * currentStats().tipMult));
   addCoins(tip);
   game.combo++;
   game.bestCombo = Math.max(game.bestCombo, game.combo);
   game.shiftBestCombo = Math.max(game.shiftBestCombo, game.combo);
   game.served++;
   game.totalServed++;
+  save.totalServed = Math.max(0, save.totalServed || 0) + 1;
+  save.bestCombo = Math.max(save.bestCombo || 0, game.bestCombo);
+  persist();
   c.state = 'happy'; c.stateT = 0; c.mood = 'happy'; c.pop = 0;
   addFloat(c.drawX, 142, `ORDER UP! +$${tip}`, '#ffe27a', 27, 1.3);
   if (frac > 0.58) addFloat(c.drawX, 176, 'BIG TIP!', '#b9f39b', 19, 1.1);
@@ -548,7 +924,7 @@ function getPromptInfo(p) {
   const st = cx.station;
   if (st.state === 'idle') return { label: `COOK ${MENU[st.item].short}`, color: p.id === 0 ? '#8ee27a' : '#ffb45c' };
   if (st.state === 'cooking') return { label: 'COOKING…', color: '#d8c4a8' };
-  if (st.state === 'ready') return p.items.length >= 2
+  if (st.state === 'ready') return p.items.length >= currentStats().capacity
     ? { label: 'HANDS FULL!', color: '#ff9d8a' }
     : { label: 'PICK UP', color: p.id === 0 ? '#8ee27a' : '#ffb45c' };
   return { label: 'SCRAP IT', color: '#ff9d8a' };
@@ -573,23 +949,25 @@ function handleStation(p, st) {
     return;
   }
   if (st.state === 'ready') {
-    if (p.items.length >= 2) {
+    const stats = currentStats();
+    if (p.items.length >= stats.capacity) {
       audio.sfx('wrong');
       addFloat(p.x, p.y - 175, 'HANDS FULL!', '#ffb0a0', 20, 0.75);
       addToast('Hands full! Serve an order to free up your tray.', 'bad');
       return;
     }
-    const fresh = st.readyT < 1.15;
+    const fresh = st.readyT < stats.freshWindow;
     p.items.push(st.item);
     st.state = 'idle'; st.t = 0; st.readyT = 0;
     audio.sfx('pickup');
     addFloat(st.x, 552, `+ ${MENU[st.item].short}`, '#fff2d6', 22, 0.85);
     burst(st.x, 585, { count: 5, colors: ['#ffe27a', '#fff6e3', '#ffb84a'], shape: 'star', speed: 85, life: 0.5, gravity: 120 });
     if (fresh) {
-      addCoins(2);
+      const bonus = earn(stats.freshBonus);
+      addCoins(bonus);
       game.freshCount++;
       audio.sfx('fresh');
-      addFloat(st.x, 596, 'FRESH! +$2', '#b9f39b', 21, 1.05);
+      addFloat(st.x, 596, `FRESH! +$${bonus}`, '#b9f39b', 21, 1.05);
       game.tutorialT = Math.min(game.tutorialT, 0.5);
     }
     return;
@@ -629,7 +1007,7 @@ function handleServe(p, c) {
   c.done[idx] = true;
   c.flash = 0.3;
   c.pop = 0.8;
-  const price = MENU[kind].price;
+  const price = earn(MENU[kind].price);
   addCoins(price);
   addFloat(c.drawX, 146, `+$${price}`, '#ffe27a', 27, 0.95);
   burst(c.drawX, 170, { count: 6, colors: ['#ffe27a', '#fff6e3', '#ffb84a'], shape: 'star', speed: 120, life: 0.55, gravity: 140 });
@@ -647,6 +1025,8 @@ function handleKeyDown(e) {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(c)) e.preventDefault();
   if (e.repeat) return;
   if (c === 'Escape' || c === 'KeyP') {
+    if (!dom.shopModal.classList.contains('hidden')) { closeShop(); return; }
+    if (!dom.mapModal.classList.contains('hidden')) { closeMap(); return; }
     if (game.state === 'playing') pauseGame();
     else if (game.state === 'paused') resumeGame();
     return;
@@ -731,11 +1111,12 @@ function readMove(p) {
 
 function updatePlayers(dt) {
   const canControl = !game.pendingEnd;
+  const speed = PLAYER_SPEED * (currentStats().speedMult || 1);
   for (const p of players) {
     if (!p.active) continue;
     const { dx, dy } = canControl ? readMove(p) : { dx: 0, dy: 0 };
-    const tx = dx * PLAYER_SPEED;
-    const ty = dy * PLAYER_SPEED;
+    const tx = dx * speed;
+    const ty = dy * speed;
     const k = 1 - Math.exp(-15 * dt);
     p.vx += (tx - p.vx) * k;
     p.vy += (ty - p.vy) * k;
@@ -743,7 +1124,7 @@ function updatePlayers(dt) {
     p.x = clamp(p.x + p.vx * dt, WALK_BOUNDS.x1, WALK_BOUNDS.x2);
     p.y = clamp(p.y + p.vy * dt, WALK_BOUNDS.y1, WALK_BOUNDS.y2);
     p.moving = Math.hypot(p.vx, p.vy) > 28;
-    if (p.moving) p.walk += dt * 10.5 * clamp(Math.hypot(p.vx, p.vy) / PLAYER_SPEED, 0.35, 1);
+    if (p.moving) p.walk += dt * 10.5 * clamp(Math.hypot(p.vx, p.vy) / speed, 0.35, 1);
     if (dx > 0.18) p.face = 1;
     else if (dx < -0.18) p.face = -1;
     p.actionCd = Math.max(0, p.actionCd - dt);
@@ -756,11 +1137,12 @@ function updateSpawner(dt) {
   game.spawnTimer -= dt;
   if (game.spawnTimer > 0) return;
   const active = game.customers.filter((c) => c.state === 'entering' || c.state === 'waiting').length;
-  if (active < SHIFTS[game.shiftIdx].maxActive) {
+  const lv = currentLevel();
+  if (active < lv.maxActive) {
     const slot = pickFreeSlot();
     if (slot >= 0) {
       const c = spawnCustomer(slot, false);
-      const [a, b] = SHIFTS[game.shiftIdx].spawn;
+      const [a, b] = lv.spawn;
       game.spawnTimer = rand(a, b);
       if (game.customers.length === 2 && game.served === 0) {
         addToast(`New customer: ${c.name} wants ${c.order.map((it) => MENU[it].name).join(' + ')}`, '');
@@ -984,11 +1366,12 @@ function drawEffects(c) {
 function drawCoachHint() {
   const alpha = clamp(game.tutorialT / 1.2, 0, 1);
   if (alpha <= 0.01) return;
+  const cap = currentStats().capacity;
   const txt = isTouch
     ? 'Joystick to move  ·  ACT to cook, grab & serve  —  match the order bubbles!'
     : game.mode === 'coop'
-      ? 'P1: WASD + E / Space     ·     P2: Arrows + Enter     —     Cook at a station, carry 2 items, serve matching orders!'
-      : 'WASD to move  ·  E / Space to cook & serve  —  Carry up to 2 items and match the order bubbles!';
+      ? `P1: WASD + E / Space     ·     P2: Arrows + Enter     —     Cook at a station, carry ${cap} items, serve matching orders!`
+      : `WASD to move  ·  E / Space to cook & serve  —  Carry up to ${cap} items and match the order bubbles!`;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.font = "800 16px 'Outfit Variable', 'Outfit', sans-serif";
@@ -1025,10 +1408,11 @@ const titleCustomers = [
 ];
 
 function drawTitleScene(t) {
-  Art.drawBackdrop(ctx, t);
-  Art.drawFloor(ctx);
+  const theme = (AREAS[save.selected.area] || AREAS[0]).theme || 'volcano';
+  Art.drawBackdrop(ctx, t, theme);
+  Art.drawFloor(ctx, theme);
   for (const c of titleCustomers) Art.drawCustomer(ctx, c, t);
-  Art.drawCounter(ctx);
+  Art.drawCounter(ctx, theme);
   for (const c of titleCustomers) Art.drawCustomerBubble(ctx, c, t);
 
   // staged cooking stations (grill is hidden behind the title panel, soda + fryer peek out)
@@ -1041,10 +1425,12 @@ function drawTitleScene(t) {
   Art.drawPlayerDino(ctx, {
     x: 752 + Math.sin(t * 1.4) * 5, y: 528, kind: 'rex', face: 1, walk: 0, moving: false,
     items: ['burger'], squash: 0, time: t * 1.1, id: 0, active: true,
+    cosmetic: save.equipped.p1 || 'chef',
   });
   Art.drawPlayerDino(ctx, {
     x: 902 + Math.sin(t * 1.4 + 1.7) * 5, y: 522, kind: 'trike', face: -1, walk: 0, moving: false,
     items: ['soda'], squash: 0, time: t * 1.1, id: 1, active: true,
+    cosmetic: save.equipped.p2 || 'chef',
   });
 
   // gentle golden sparkles
@@ -1068,8 +1454,9 @@ function drawTitleScene(t) {
 }
 
 function drawGameScene(t) {
-  Art.drawBackdrop(ctx, t);
-  Art.drawFloor(ctx);
+  const theme = currentArea().theme || 'volcano';
+  Art.drawBackdrop(ctx, t, theme);
+  Art.drawFloor(ctx, theme);
 
   const activePlayers = players.filter((p) => p.active).sort((a, b) => a.y - b.y);
   const prompts = new Map();
@@ -1083,13 +1470,14 @@ function drawGameScene(t) {
 
   const sortedCustomers = [...game.customers].sort((a, b) => a.drawX - b.drawX);
   for (const c of sortedCustomers) Art.drawCustomer(ctx, c, t);
-  Art.drawCounter(ctx);
+  Art.drawCounter(ctx, theme);
   for (const c of sortedCustomers) Art.drawCustomerBubble(ctx, c, t);
 
   for (const p of activePlayers) {
     Art.drawPlayerDino(ctx, {
       x: p.x, y: p.y, kind: p.kind, face: p.face, walk: p.walk, moving: p.moving,
       items: p.items, squash: p.squash, time: t, id: p.id, active: true,
+      cosmetic: playerCosmetic(p.id),
     });
   }
   for (const st of Object.values(game.stations)) Art.drawStation(ctx, st.kind, st, t);
@@ -1182,29 +1570,87 @@ dom.resume.addEventListener('click', resumeGame);
 dom.restart.addEventListener('click', restartShiftFromPause);
 dom.quit.addEventListener('click', () => { dom.pauseModal.classList.add('hidden'); goTitle(); audio.sfx('click'); });
 
+// Title stop card: travel map + shop
+dom.mapBtn.addEventListener('click', () => { audio.init(); openMap(); });
+dom.shopBtn.addEventListener('click', () => { audio.init(); openShop('upgrades'); });
+dom.mapClose.addEventListener('click', () => closeMap());
+dom.mapShop.addEventListener('click', () => { audio.init(); closeMap(true); openShop(shopTab); });
+dom.shopClose.addEventListener('click', () => closeShop());
+dom.shopTabUp.addEventListener('click', () => switchShopTab('upgrades'));
+dom.shopTabCos.addEventListener('click', () => switchShopTab('cosmetics'));
+
+dom.mapAreas.addEventListener('click', (e) => {
+  const btn = e.target.closest('.map-level');
+  if (btn) {
+    const a = Number(btn.dataset.area);
+    const l = Number(btn.dataset.level);
+    if (btn.classList.contains('locked') || !isLevelUnlocked(save, a, l)) {
+      setMapNote('Clear the previous level to unlock this stop.', 'bad');
+      audio.sfx('wrong');
+      return;
+    }
+    audio.init();
+    selectLevel(a, l);
+    return;
+  }
+  const card = e.target.closest('.area-card');
+  if (card && card.classList.contains('locked')) {
+    const a = Number(card.dataset.area);
+    setMapNote(a > 0 ? `Finish ${AREAS[a - 1].name} to unlock ${AREAS[a].name}.` : 'Keep clearing levels to unlock.', 'bad');
+    audio.sfx('wrong');
+  }
+});
+
+dom.shopItems.addEventListener('click', (e) => {
+  const buyU = e.target.closest('[data-buy-upgrade]');
+  if (buyU) { audio.init(); buyUpgrade(buyU.dataset.buyUpgrade); return; }
+  const buyC = e.target.closest('[data-buy-cosmetic]');
+  if (buyC) { audio.init(); buyCosmetic(buyC.dataset.buyCosmetic); return; }
+  const equip = e.target.closest('[data-equip]');
+  if (equip) {
+    audio.init();
+    equipCosmetic(equip.dataset.equip, equip.dataset.cosmetic);
+  }
+});
+
 dom.resultPrimary.addEventListener('click', () => {
   const r = game.result;
   if (!r) return;
   dom.resultPrimary.blur();
-  dom.resultModal.classList.add('hidden');
   if (r.kind === 'shift') {
-    beginShift(r.nextShift);
+    const areaChanged = r.next && r.next.area !== game.areaIdx;
+    dom.resultModal.classList.add('hidden');
+    beginLevel(r.next.area, r.next.level);
     game.state = 'playing';
     keys.clear(); resetTouch(); updateTouchVisibility();
     audio.musicEnabled = true;
-    audio.sfx('start');
+    audio.sfx(areaChanged ? 'travel' : 'start');
     syncHUD();
   } else if (r.kind === 'victory') {
-    startRun(game.mode);
+    dom.resultModal.classList.add('hidden');
+    goTitle();
+    openMap();
   } else if (r.kind === 'fail') {
-    retryShift();
+    retryLevel();
     audio.sfx('start');
   }
 });
 
 dom.resultSecondary.addEventListener('click', () => {
   dom.resultSecondary.blur();
+  const r = game.result;
+  if (r && r.kind !== 'fail') {
+    audio.init();
+    openShop(shopTab);
+    return;
+  }
   dom.resultModal.classList.add('hidden');
+  goTitle();
+  audio.sfx('click');
+});
+
+dom.resultHome.addEventListener('click', () => {
+  dom.resultHome.blur();
   goTitle();
   audio.sfx('click');
 });
@@ -1218,7 +1664,14 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 
 detectTouch();
 if (isTouch) players[0].keyLabel = 'ACT';
-setMode(isTouch ? 'solo' : 'coop');
+audio.muted = Boolean(save.muted);
+audio.setMuted(audio.muted);
+game.mode = isTouch ? 'solo' : (save.mode || 'coop');
+game.areaIdx = save.selected.area;
+game.levelIdx = save.selected.level;
+game.coins = save.coins;
+dom.coins.dataset.value = String(game.coins);
+refreshTitleUI();
 resize();
 updateTouchVisibility();
 setupTouch();
@@ -1228,6 +1681,12 @@ requestAnimationFrame(frame);
 
 // Small debug/testing surface (also handy for judging the simulation).
 window.__rawr = {
-  game, players, startRun, beginShift, tryAction, spawnCustomer, completeCustomer, walkout, finishShift, goTitle, syncHUD,
-  setMode, pauseGame, resumeGame, retryShift,
+  game, players, save, AREAS, UPGRADES, COSMETICS,
+  levelCode, isLevelUnlocked, isAreaUnlocked, getStars, computeStats,
+  startRun, beginLevel, beginShift, retryLevel, retryShift, finishLevel, finishShift, finishFail,
+  tryAction, spawnCustomer, completeCustomer, walkout, goTitle, syncHUD, persist,
+  setMode, applyModeUI, refreshTitleUI, refreshWalletUI,
+  selectLevel, openMap, closeMap, openShop, closeShop, switchShopTab, renderMap, renderShop,
+  buyUpgrade, buyCosmetic, equipCosmetic, toggleMute,
+  pauseGame, resumeGame, restartShiftFromPause,
 };

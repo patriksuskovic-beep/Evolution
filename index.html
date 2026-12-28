@@ -24,8 +24,8 @@
         <div class="hud-top">
           <div class="hud-group hud-left">
             <div class="hud-chip shift-chip">
-              <span class="chip-label">SHIFT</span>
-              <b id="hud-shift">1/3</b>
+              <span class="chip-label">LEVEL</span>
+              <b id="hud-shift">1-1</b>
             </div>
             <div class="hud-chip progress-chip">
               <span class="progress-name" id="hud-shift-name">Soft Launch</span>
@@ -95,6 +95,22 @@
             <strong>Cook, carry &amp; serve together</strong> before the lunch rush goes extinct!
           </p>
 
+          <div class="stop-card" id="title-stop">
+            <div class="stop-main">
+              <span class="stop-kicker" id="title-area">AREA 1 · VOLCANO DRIVE-THRU</span>
+              <b class="stop-level" id="title-level">Level 1-1 · Soft Launch</b>
+              <span class="stop-stars" id="title-stars" aria-label="Best stars"></span>
+            </div>
+            <div class="stop-wallet" aria-label="Coin wallet">
+              <span class="coin-dot" aria-hidden="true">$</span>
+              <span class="stop-wallet-text"><small>WALLET</small><b id="title-coins">0</b></span>
+            </div>
+            <div class="stop-buttons">
+              <button id="map-button" class="btn-pill" type="button">Travel Map</button>
+              <button id="shop-button" class="btn-pill" type="button">Shop &amp; Looks</button>
+            </div>
+          </div>
+
           <div class="mode-picker" role="radiogroup" aria-label="Game mode">
             <button class="mode-card" data-mode="solo" role="radio" aria-checked="false" type="button">
               <span class="mode-icon">1</span>
@@ -108,10 +124,10 @@
 
           <div class="title-actions">
             <button id="start-button" class="btn-primary" type="button">
-              <span>Start the Lunch Rush</span>
+              <span id="start-label">Start Level 1-1</span>
               <span class="btn-arrow">→</span>
             </button>
-            <div class="title-hint">3 shifts · 3 stations · 5 dino customers</div>
+            <div class="title-hint">3 areas · 9 levels · upgrades &amp; dino cosmetics</div>
           </div>
 
           <div class="control-strip">
@@ -137,6 +153,7 @@
         <div class="modal-card">
           <div class="modal-kicker">KITCHEN ON HOLD</div>
           <h2 id="pause-title" class="modal-title">PAUSED</h2>
+          <p class="modal-location" id="pause-location"></p>
           <p class="modal-copy">The fries aren't getting any warmer. Ready when you are, chefs.</p>
           <div class="modal-controls">
             <div><span class="dot p1"></span><b>Rexy:</b> WASD + E / Space</div>
@@ -160,8 +177,50 @@
           <p class="modal-copy" id="result-copy"></p>
           <div class="result-stats" id="result-stats"></div>
           <div class="modal-actions">
-            <button id="result-primary" class="btn-primary" type="button">Next Shift <span class="btn-arrow">→</span></button>
+            <button id="result-primary" class="btn-primary" type="button">Next Level <span class="btn-arrow">→</span></button>
             <button id="result-secondary" class="btn-secondary" type="button">Back to Title</button>
+            <button id="result-home" class="btn-ghost hidden" type="button">Back to Title</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================ TRAVEL MAP MODAL ============================ -->
+      <div id="map-modal" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="map-title">
+        <div class="modal-card map-card">
+          <div class="modal-kicker">PACK THE FOOD TRUCK</div>
+          <h2 id="map-title" class="modal-title">TRAVEL MAP</h2>
+          <p class="modal-copy">Clear each level to unlock the next stop. Finish an area to open a brand-new one!</p>
+          <div id="map-areas" class="map-areas"></div>
+          <p id="map-note" class="modal-note" aria-live="polite"></p>
+          <div class="modal-actions">
+            <button id="map-shop-button" class="btn-secondary" type="button">Upgrades &amp; Cosmetics</button>
+            <button id="map-close-button" class="btn-primary" type="button">Back to Title <span class="btn-arrow">→</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================ SHOP MODAL ============================ -->
+      <div id="shop-modal" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+        <div class="modal-card shop-card">
+          <div class="shop-head">
+            <div>
+              <div class="modal-kicker">SPEND YOUR DINO BUCKS</div>
+              <h2 id="shop-title" class="modal-title shop-title">SHOP</h2>
+            </div>
+            <div class="shop-wallet" aria-label="Coin wallet">
+              <span class="coin-dot" aria-hidden="true">$</span>
+              <span class="stop-wallet-text"><small>WALLET</small><b id="shop-coins">0</b></span>
+            </div>
+          </div>
+          <div class="shop-tabs" role="tablist">
+            <button id="shop-tab-upgrades" class="shop-tab active" role="tab" aria-selected="true" type="button">Kitchen Upgrades</button>
+            <button id="shop-tab-cosmetics" class="shop-tab" role="tab" aria-selected="false" type="button">Dino Cosmetics</button>
+          </div>
+          <p class="modal-copy shop-copy" id="shop-copy"></p>
+          <div id="shop-items" class="shop-grid"></div>
+          <p id="shop-note" class="modal-note" aria-live="polite"></p>
+          <div class="modal-actions">
+            <button id="shop-close-button" class="btn-primary" type="button">Back <span class="btn-arrow">→</span></button>
           </div>
         </div>
       </div>

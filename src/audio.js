@@ -137,6 +137,15 @@ export class AudioEngine {
       case 'fail':
         [392, 330, 262, 196].forEach((f, i) => this.tone(f, 0.26, { type: 'triangle', vol: 0.2, delay: i * 0.15, slideTo: f * 0.9 }));
         break;
+      case 'buy':
+        [784, 1047, 1319].forEach((f, i) => this.tone(f, 0.12, { type: 'triangle', vol: 0.2, delay: i * 0.055 }));
+        this.noise(0.1, { vol: 0.08, freq: 5200, q: 1.2 });
+        this.tone(1568, 0.22, { type: 'sine', vol: 0.16, delay: 0.17 });
+        break;
+      case 'travel':
+        this.noise(0.34, { vol: 0.12, freq: 500, q: 0.7, slideTo: 2800 });
+        [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.16, { type: 'triangle', vol: 0.18, delay: 0.16 + i * 0.07 }));
+        break;
       default:
         break;
     }

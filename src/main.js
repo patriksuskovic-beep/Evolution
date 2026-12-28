@@ -726,7 +726,8 @@ function showResult(result) {
     ];
     secondary = 'Upgrades & Cosmetics'; sfx = 'complete';
   } else if (result.kind === 'victory') {
-    kicker = 'ALL 9 LEVELS CLEARED';
+    const totalLevels = AREAS.reduce((n, a) => n + a.levels.length, 0);
+    kicker = `ALL ${totalLevels} LEVELS CLEARED`;
     title = 'DINO-MITE!';
     copy = `You turned a tiny volcano drive-thru into a three-area empire — volcano, jungle and crystal cove! Final clear bonus: +$${result.bonus}. The whole Cretaceous is fed!`;
     stats = [

@@ -14,6 +14,8 @@ export const AREAS = [
       { name: 'Soft Launch', coop: 8, solo: 6, maxActive: 2, spawn: [3.2, 4.3], patience: -2, counts: [0.62, 0.38, 0] },
       { name: 'Lunch Rush', coop: 12, solo: 9, maxActive: 3, spawn: [2.5, 3.5], patience: -5, counts: [0.25, 0.5, 0.25] },
       { name: 'Grand Opening', coop: 16, solo: 12, maxActive: 4, spawn: [2.0, 3.0], patience: -8, counts: [0, 0.45, 0.55] },
+      { name: 'Rush Hour Grill', coop: 19, solo: 14, maxActive: 4, spawn: [1.9, 2.8], patience: -9, counts: [0.15, 0.4, 0.45] },
+      { name: 'Molten Mayhem', coop: 22, solo: 16, maxActive: 4, spawn: [1.7, 2.6], patience: -10, counts: [0.08, 0.4, 0.52] },
     ],
   },
   {
@@ -28,6 +30,8 @@ export const AREAS = [
       { name: 'Canopy Coffee Run', coop: 14, solo: 10, maxActive: 3, spawn: [2.6, 3.6], patience: -5, counts: [0.45, 0.35, 0.2] },
       { name: 'Waterfall Whirl', coop: 18, solo: 13, maxActive: 4, spawn: [2.1, 3.0], patience: -8, counts: [0.2, 0.45, 0.35] },
       { name: 'Jungle Jam', coop: 22, solo: 16, maxActive: 4, spawn: [1.8, 2.7], patience: -10, counts: [0.12, 0.43, 0.45] },
+      { name: 'Monsoon Munchies', coop: 25, solo: 19, maxActive: 4, spawn: [1.6, 2.4], patience: -11, counts: [0.1, 0.38, 0.52] },
+      { name: 'Canopy Chaos', coop: 28, solo: 21, maxActive: 4, spawn: [1.5, 2.3], patience: -12, counts: [0.06, 0.36, 0.58] },
     ],
   },
   {
@@ -42,6 +46,8 @@ export const AREAS = [
       { name: 'Boardwalk Opening', coop: 20, solo: 15, maxActive: 4, spawn: [1.9, 2.8], patience: -9, counts: [0.25, 0.35, 0.4] },
       { name: 'Moonlight Munchies', coop: 24, solo: 18, maxActive: 4, spawn: [1.7, 2.5], patience: -11, counts: [0.15, 0.35, 0.5] },
       { name: 'Crystal Grand Finale', coop: 28, solo: 21, maxActive: 4, spawn: [1.5, 2.3], patience: -13, counts: [0.08, 0.37, 0.55] },
+      { name: 'Starlight Supper', coop: 31, solo: 23, maxActive: 4, spawn: [1.4, 2.2], patience: -13, counts: [0.06, 0.34, 0.6] },
+      { name: 'Crystal Kingdom', coop: 34, solo: 25, maxActive: 4, spawn: [1.3, 2.1], patience: -14, counts: [0.04, 0.31, 0.65] },
     ],
   },
 ];

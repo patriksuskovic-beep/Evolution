@@ -4,7 +4,7 @@ A complete, playable 2D cartoon co-op game built with Canvas 2D and Vite. Two di
 run the kitchen of a prehistoric drive-thru: cook burgers, fries and fizzes at three
 stations, carry food on your tray, and serve hungry dino customers before their patience
 runs out. Earn coins, upgrade the kitchen, unlock new areas, and dress Rexy and Spike in
-goofy dino cosmetics across 9 levels in 3 themed areas.
+goofy dino cosmetics across 15 levels in 3 themed areas.
 
 All art and audio are generated procedurally in the browser (no external image or sound
 assets); the only bundled assets are the Outfit and Silkscreen web fonts.
@@ -36,7 +36,7 @@ Map** or spend coins in **Shop & Looks**, then press **Start Level X-Y**.
 6. Each level has a served-order target. Customers who leave angry cost a heart; lose all
    hearts and the level fails. Retrying keeps the coins you already earned.
 7. Clear a level to get a 1–3 star rating (based on hearts left) plus a clear bonus. Clear
-   all three levels of an area to unlock the next area; clear all 9 levels to finish the game.
+   all five levels of an area to unlock the next area; clear all 15 levels to finish the game.
 
 ## Controls
 
@@ -54,17 +54,20 @@ start in Solo mode automatically; co-op can still be selected if a keyboard is a
 
 ## Areas and levels
 
-Three levels per area, nine total. Clear each level to unlock the next; clear an area's
+Five levels per area, 15 total. Clear each level to unlock the next; clear an area's
 final level to open the next stop. Your selected level, best stars, wallet and purchases
 persist in `localStorage` (`rawr-order-save-v2`).
 
-- **Volcano Drive-Thru** — Soft Launch, Lunch Rush, Grand Opening. Classic menu, standard coins.
-- **Jungle Junction** — Canopy Coffee Run, Waterfall Whirl, Jungle Jam. +15% coins.
-- **Crystal Cove** — Boardwalk Opening, Moonlight Munchies, Crystal Grand Finale. +30% coins.
-- **Solo Shift** — one dino runs the whole kitchen (targets 6 / 10 / 15 orders in area 1,
-  scaling up to 21 in Crystal Cove).
+- **Volcano Drive-Thru** — Soft Launch, Lunch Rush, Grand Opening, Rush Hour Grill,
+  Molten Mayhem. Classic menu, standard coins.
+- **Jungle Junction** — Canopy Coffee Run, Waterfall Whirl, Jungle Jam, Monsoon Munchies,
+  Canopy Chaos. +15% coins.
+- **Crystal Cove** — Boardwalk Opening, Moonlight Munchies, Crystal Grand Finale,
+  Starlight Supper, Crystal Kingdom. +30% coins.
+- **Solo Shift** — one dino runs the whole kitchen (targets rise from 6 orders in area 1
+  to 25 in the final level).
 - **Co-op Chaos** — two dinos share the kitchen and can split stations and serving
-  (targets 8 / 14 / 20 in area 1, scaling up to 28 in Crystal Cove).
+  (targets rise from 8 orders in area 1 to 34 in the final level).
 
 ## Economy, upgrades and cosmetics
 

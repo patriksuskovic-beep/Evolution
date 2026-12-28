@@ -1271,8 +1271,6 @@ function readInput(out) {
     (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
     (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) +
     touch.x;
-  // Keyboard Space / C remain as optional vertical trim, not required.
-  const vi = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0);
   let ix = clamp(ri, -1, 1);
   let iz = clamp(fi, -1, 1);
   const m = Math.hypot(ix, iz);
@@ -1286,7 +1284,7 @@ function readInput(out) {
   const cp = Math.cos(cam.pitch);
   const sp = Math.sin(cam.pitch);
   const fx = cfx * iz * cp + crx * ix;
-  const fy = clamp(-sp * iz + vi * 0.7, -1, 1);
+  const fy = clamp(-sp * iz, -1, 1);
   const fz = cfz * iz * cp + crz * ix;
   out.set(fx, fy, fz);
   return out;
@@ -2696,9 +2694,9 @@ function onKeyDown(e) {
   }
   if (game.state !== 'playing') return;
 
-  const handled = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC', 'ShiftLeft', 'ShiftRight', 'KeyF'];
+  const handled = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'KeyF'];
   if (!handled.includes(code)) return;
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
   keys.add(code);
   if (e.repeat) return;
   if (code === 'KeyF') handleBite();

@@ -38,7 +38,7 @@ ensure_dependencies() {
   local wanted current
   wanted="$(deps_hash)"
   current="$(cat "$DEPS_STAMP" 2>/dev/null || true)"
-  if [[ -x node_modules/.bin/vite && -d node_modules/three && "$current" == "$wanted" ]]; then
+  if [[ -x node_modules/.bin/vite && "$current" == "$wanted" ]]; then
     echo "[start.sh] dependencies already up to date"
     return 0
   fi

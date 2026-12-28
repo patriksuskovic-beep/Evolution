@@ -1,9 +1,11 @@
-# TIDEBORN — Voxel Evolution
+# CLUCK & DASH — Escape the Colonel
 
-A complete playable 3D voxel evolution game built with Three.js and Vite. You begin as a tiny
-drifting fry in the Sunlit Shallows and claw your way up the food chain: devour creatures, harvest
-their DNA, splice new organs in the Evolution Lab, and claim the Apex Crown by defeating the
-Dreadmaw Leviathan in the Abyssal Throne.
+A complete, playable sunset-farm runner built with Canvas 2D, Vite, and procedural Web Audio. You are
+Cluck, and the KFC owner wants you for dinner. You have other plans.
+
+Sprint down the farm road, jump and double-jump the hay bales, fences, crates, churns, and barrels,
+grab corn for points, snatch golden eggs to shove the Colonel back, and collect teal feathers for a
+one-hit shield. Reach **1,500 m** to earn freedom, then keep going in an endless victory lap.
 
 ## Play
 
@@ -18,44 +20,36 @@ npm run preview  # serve the production build on http://localhost:3002
 
 | Input | Action |
 | --- | --- |
-| `W` `A` `S` `D` / arrows | Swim |
-| `Space` / `C` | Rise / dive |
-| Mouse drag | Orbit camera |
-| Scroll | Zoom |
-| Left click / `F` | Bite |
-| `Shift` | Dash (brief invulnerability) |
-| `E` | Open / close the Evolution Lab |
-| `P` / `Esc` | Pause / resume |
+| `Space`, `↑`, `W`, `K`, click/tap canvas | Jump (tap again in mid-air to double-jump) |
+| `Shift`, `↓`, `S`, `J` | Dash — smash obstacles, magnetise pickups, and push the Colonel back |
+| `P`, `Esc` | Pause / resume |
+| `Enter` | Start from title; resume from pause; retry from end screen |
+| `H`, or the bucket button | Open How to Play from the title |
 
-Touch controls (virtual joystick, rise/dive, dash and bite buttons) appear automatically on
-small screens.
+Touch controls (JUMP and DASH buttons) appear automatically on phones and tablets. Dash charges
+refill over time, and the DASH card shows readiness.
 
 ## What's inside
 
-- **4 biomes** — Sunlit Shallows, Reef Drop, Twilight Rift and Abyssal Throne, each with its own
-  procedural voxel terrain, lighting, fog and fauna.
-- **14 voxel species** including prey, defensive creatures, hunters and the Dreadmaw Leviathan boss.
-- **10 DNA sequences** harvested from devoured creatures and **14 evolvable organs** across
-  Predation, Locomotion, Defense and Apex branches.
-- **Modular player model** that visibly grafts every spliced organ onto the fish, growing larger
-  with Titan Frame and Apex Crown.
-- **Procedural Web Audio** sound effects, optional mute toggle, HUD with mission tracker, sonar
-  radar, target reticle, boss bar and victory/defeat summaries.
+- **One-tap runner gameplay** with jump, double jump, coyote time, jump buffering, dash charges,
+  lives, invulnerability frames, and a chase gap that tightens as you run.
+- **Hand-drawn sunset farm** rendered in chunky vector art: retro sun, drifting clouds, rolling
+  hills, farm silhouettes, fence line, sunflowers, Cluck, and the Colonel himself.
+- **Collectibles and hazards**: corn (+50), golden eggs (+500 and a chase-gap boost), feather
+  shields (block one hit), and five smashable obstacle types.
+- **Complete game flow**: animated title screen, How to Play, live HUD, pause/resume/restart,
+  caught and freedom endings, new-best celebration, and an endless victory lap.
+- **Procedural soundtrack and SFX** built with the Web Audio API, with mute controls and persisted
+  preferences. Best score and mute state are stored in `localStorage`.
+- **Responsive layout** for desktop, portrait mobile, and short landscape screens.
 
-<!-- omgithub:readme:start -->
-## 🚀 Build, play, and remix with OMGithub
+## Project layout
 
-**Remixed using [OMGithub.com](https://go.ondev.store/).**
-
-[![OMGithub](https://img.shields.io/badge/OMGithub-Open%20project-orange?style=for-the-badge)](https://go.ondev.store/patriksuskovic-beep/Evolution)
-[![GitHub](https://img.shields.io/badge/GitHub-Source-181717?logo=github&style=for-the-badge)](https://github.com/patriksuskovic-beep/Evolution)
-
-- 🎮 [Open the project](https://go.ondev.store/patriksuskovic-beep/Evolution).
-- ✨ [Remix this project](https://go.ondev.store/patriksuskovic-beep/Evolution?remix=1).
-- 💻 [Explore the source](https://github.com/patriksuskovic-beep/Evolution).
-- 🛠️ [Check build runs](https://github.com/patriksuskovic-beep/Evolution/actions).
-- 🐛 [Report an issue](https://github.com/patriksuskovic-beep/Evolution/issues).
-- 👤 [Explore the creator's projects](https://go.ondev.store/patriksuskovic-beep).
-- 🌍 [Create with OMGithub](https://go.ondev.store/).
-- 🧬 [Explore the remix source](https://github.com/patriksuskovic-beep/Evolution/tree/40cebc58744b56c522b62be30d45ba0885cc8b85).
-<!-- omgithub:readme:end -->
+| Path | Purpose |
+| --- | --- |
+| `index.html` | Title, HUD, How to Play, pause, and end-screen markup |
+| `src/main.js` | Canvas bootstrapping, rendering, input, UI sync, and game lifecycle |
+| `src/engine.js` | Runner simulation, spawning, collisions, pickups, scoring, and endings |
+| `src/style.css` | Responsive full-screen presentation and UI styling |
+| `src/audio.js` | Procedural music and sound effects |
+| `src/art/` | Environment, character, item, and canvas utility artwork |

@@ -1,5 +1,5 @@
 {
-  "name": "tideborn-evolution",
+  "name": "cluck-and-dash",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -8,12 +8,11 @@
     "build": "vite build --base ./",
     "preview": "vite preview --host 0.0.0.0 --port 3002"
   },
-  "dependencies": {
-    "@fontsource-variable/outfit": "^6.0.0",
-    "@fontsource/silkscreen": "^6.0.0",
-    "three": "^0.188.0"
-  },
   "devDependencies": {
     "vite": "^7.3.8"
+  },
+  "dependencies": {
+    "@fontsource-variable/baloo-2": "^6.0.1",
+    "@fontsource/lilita-one": "^6.0.0"
   }
 }
